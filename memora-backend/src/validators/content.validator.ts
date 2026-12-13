@@ -50,3 +50,16 @@ export const deleteManyContentSchema=z.object({
         .max(100,{error:"You can delete at most 100 notes at once"})
 },{error:"Request body must be a JSON object"});
 
+// checkSimilarContent: incoming page metadata from browser extension or add modal
+export const checkSimilarSchema=z.object({
+    url:z.string().trim().max(2000,{error:"URL is too long"}).optional(),
+    title:z.string({error:"Title is required"})
+        .trim()
+        .min(1,{error:"Title is required"})
+        .max(300,{error:"Title must be at most 300 characters"}),
+    description:z.string({error:"Description must be text"})
+        .trim()
+        .max(5000,{error:"Description must be at most 5000 characters"})
+        .default("")
+},{error:"Request body must be a JSON object"});
+

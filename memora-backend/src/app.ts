@@ -9,6 +9,7 @@
  import jobRouter from "./modules/job/job.routes.js"
  import trendingRouter from "./modules/trending/trending.routes.js"
  import chatRouter from "./modules/chat/chat.routes.js"
+ import eventRouter from "./modules/event/event.routes.js"
  const app = express();
 
  app.use(express.json());
@@ -29,6 +30,7 @@
          status:"ok"
      });
  });
+ app.use("/api/v1/events",eventRouter);
 
  export default app;
 

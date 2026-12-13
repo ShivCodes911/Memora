@@ -1,30 +1,27 @@
 # Memora
 
-**Memora is a "second brain" for links.** Save the YouTube videos, tweets, articles and PDFs you want to keep in one place, sort them into collections, and share a whole collection with anyone through a single link.
+**Memora is an intelligent "second brain" for links.** Save the YouTube videos, X/Twitter posts, web articles, and PDFs you want to keep in one place, organize them into nested collections, detect semantically similar bookmarks before saving duplicates, and resurface saved links proactively ahead of upcoming calendar events and festivals.
 
 ---
 
 ## Why Memora
 
-Useful links end up scattered across browser bookmarks, chat messages and "watch later" lists. When you need them again, or want to hand them to someone else, they are hard to find.
+Useful links end up scattered across browser bookmarks, chat messages, and "watch later" lists. When you need them again—or want to hand them to someone else—they are hard to find.
 
-Memora gives every link a home:
+Memora gives every link an intelligent home:
 
-- **Save** anything with a link: a video, a tweet, an article, a PDF.
-- **Organise** it into collections, like folders in Notion.
-- **Share** one collection, or everything you have saved, with a public link. Viewers don't need an account.
+- **Save & Deduplicate (Local ML):** Save any video, tweet, article, or PDF with automatic link previews, while local embeddings (`Xenova/all-MiniLM-L6-v2`) warn you if you already saved something similar—right inside the dashboard or Chrome/Brave browser extension.
+- **Organize:** Sort links into **nested collections & subfolders**, or import an entire Google Drive folder structure automatically.
+- **Proactive Calendar Recall:** Connect your personal `.ics` calendar feed and/or public Indian Holidays & Festivals so Memora surfaces relevant saved bookmarks within a **15-day** window before birthdays, exams, trips, and festivals.
+- **Annotate & Share:** Take expandable card notes and share any single collection or your whole brain with an unguessable public link (no login required to view).
 
-### Example: a teacher sharing notes with a class
+### Example: organizing & rediscovering links automatically
 
-> Ms. Sharma teaches Class 5 and Class 6.
+> Ms. Sharma teaches Class 5 and Class 6, and also saves recipes and event ideas in Memora.
 >
-> 1. She creates two collections: **📘 Class 5** and **📗 Class 6**.
-> 2. She saves a YouTube video on fractions and a PDF worksheet into **Class 5**.
-> 3. She clicks **Share** on Class 5 and sends the link to the class group.
-> 4. Students open the link and see **only Class 5's material**: no login, and nothing from Class 6.
-> 5. At the end of the term she turns sharing off, and the old link stops working immediately.
-
-The same flow works for a study group, a team's onboarding resources, or a personal reading list.
+> 1. She organizes study material into **📘 Class 5** and **📗 Class 6** and shares only Class 5's public `/share/c/...` link with her students.
+> 2. When she searches or browses a topic using the **Memora Extension**, Memora warns her if she already saved a similar video or question bank inside her collections.
+> 3. Before an upcoming **🎂 Birthday** or **🪔 Festival** synced from Google Calendar, the **Calendar** drawer surfaces her saved cake recipes, gift links, and decor ideas automatically.
 
 ---
 
@@ -32,49 +29,56 @@ The same flow works for a study group, a team's onboarding resources, or a perso
 
 | Feature | Description |
 |---|---|
-| Accounts | Sign up and sign in with a username and password. Passwords are hashed with bcrypt, and sessions use JWT. |
-| Save content | Save YouTube videos, tweets, articles, PDFs and other links, with a title and an optional description. |
-| Link previews | The app fetches a page's title, description, image and favicon so cards look rich. |
-| Collections | Group content into named collections, each with an emoji icon. Rename or delete them at any time. |
-| Move content | Move a note into a collection, between collections, or back to "All content". |
-| Share a collection | Get a public link for one collection. Sharing again returns the same link, and turning it off revokes the link. |
-| Share your whole brain | Get one public link to everything you have saved. |
-| Save someone's brain | While viewing a shared brain, save it to your own vault so you can open it later. |
-| No duplicates | The same link can't be saved twice in the same place, but it can be in different collections. |
-| Dashboard | Search, filter by type, light and dark theme, and toast notifications. |
+| **Accounts** | Sign up and sign in with a username and password. Passwords are hashed with `bcrypt`, and sessions use JWT (`POST /auth/signup`, `POST /auth/signin`, `GET /auth/me`). |
+| **Save & Preview Content** | Save YouTube videos, native videos, X/Twitter posts, PDFs, and web articles (`POST /content`). The backend fetches link previews via `/content/preview/metadata` (with safe fallback titles when sites block automated scrapers). |
+| **ML Smart Duplicate Detection** | Generates local 384-d embeddings (`Xenova/all-MiniLM-L6-v2`) and combines semantic similarity, keyword overlap, and collection names to catch near-duplicate links before saving (`POST /content/check-similar`, `POST /content/backfill-embeddings`). |
+| **Browser Extension (MV3)** | Chrome/Brave extension (`memora-extension/`) that cleans tab/search titles, flags semantically similar saved bookmarks while browsing, and saves new links directly into Memora. |
+| **Calendar Sync & 15-Day ML Recall** | Floating rounded **Calendar** drawer with an interactive month grid, `+ Create` pill, personal HTTPS `.ics` calendar sync (supporting `FREQ=YEARLY` repeats), 1-click Indian Festivals feed, and occasion-aware ML bookmark suggestions for the next 15 days. |
+| **In-App Readers & Previews** | Watch YouTube/videos in a modal player, read PDFs/Google Drive files in a full-screen reader, scroll X embeds and click to open compact preview windows, and view uncropped article banners with inline titles. |
+| **Card Notes** | Add, view, and edit expandable personal notes right inside every card (`PUT/PATCH /content/:contentId`), with a compact **Notes + Open** row on website and Twitter cards. |
+| **Nested Collections & Drive Import** | Group content into custom icon collections with nested subfolders (`parentId`), browse via the **Folder Tree Drawer**, or recursively import public Google Drive folders (`POST /content/import/drive-folder`). |
+| **Newest-First Ordering & Bulk Actions** | Newly saved items always appear at the top (`_id` descending), and multi-select bulk delete removes up to 100 items at once (`POST /content/delete-many`). |
+| **Share Collection / Whole Brain** | Generate secret `crypto.randomBytes` public links for one collection (`/share/c/:shareHash`) or your entire vault (`/share/:shareLink`), revoke anytime, or clone shared collections/brains into your workspace. |
+| **Dashboard UI** | Instant search, type filters, collapsible sidebar (`Ctrl+\`), light & dark themes, pagination, and toast notifications. |
 
 ---
 
 ## How it works
 
-### The four building blocks
+### The five building blocks
 
 | Block | What it is | Example |
 |---|---|---|
-| **User** | A person with an account. | `admin` |
-| **Content** | One saved link (a "memory"). | "India vs Australia" (YouTube) |
-| **Collection** | A named group of content owned by one user. | 📘 Class 5 |
-| **Share link** | A secret, random URL that lets anyone view something read-only. | `/share/c/15ccd74ff616448dd289` |
+| **User** | An account owner (optional private `.ics` sync preferences stored with `select: false`). | `alex` |
+| **Content** | One saved link (newest-first) with notes and optional ML vector (`embedding`, `select: false`). | `"DBMS Question Bank"` (PDF) |
+| **Collection** | A named folder (optionally nested via `parentId`) with an icon. | `🧠 4th sem` |
+| **Event** | A manual or `.ics`-synced calendar date (`birthday`, `festival`, `exam`, `travel`, `work`, `shopping`, `other`). | `"Christmas"` (`festival_ics`) |
+| **Share link** | A random URL hash for read-only public sharing. | `/share/c/15ccd74ff616448dd289` |
 
 ### How they relate
 
 ```mermaid
 erDiagram
     USER ||--o{ COLLECTION : owns
+    COLLECTION ||--o{ COLLECTION : "nests via parentId"
     USER ||--o{ CONTENT : saves
     COLLECTION |o--o{ CONTENT : contains
+    USER ||--o{ EVENT : schedules
     USER ||--o| LINK : "shares whole brain via"
 
     USER {
         ObjectId _id
         string username
         string password "bcrypt hash"
+        string calendarIcsUrl "select: false"
+        boolean syncFestivals
     }
     COLLECTION {
         ObjectId _id
         string title
         string icon "default 📁"
         ObjectId userId
+        ObjectId parentId "null = root collection"
         string shareHash "only present while shared"
     }
     CONTENT {
@@ -84,7 +88,16 @@ erDiagram
         string title
         string description
         ObjectId userId
-        ObjectId collectionId "null = not in any collection"
+        ObjectId collectionId "null = General Vault"
+    }
+    EVENT {
+        ObjectId _id
+        string title
+        Date eventDate
+        string category
+        string source "manual | personal_ics | festival_ics"
+        string externalUid
+        ObjectId userId
     }
     LINK {
         string hash
@@ -94,16 +107,16 @@ erDiagram
 
 In words:
 
-- A **user** owns many **collections** and many pieces of **content**.
-- Each piece of content belongs to **at most one** collection. When `collectionId` is `null`, the note sits in **"All content"**.
-- The **child stores the parent's id**: content stores `collectionId`, and a collection stores `userId`. Moving a note therefore means changing a single field.
-- A collection is shared through its own `shareHash`. The whole brain is shared through the `Link` model, which allows one link per user.
+- A **user** owns collections (nested via `parentId`), saved content items, and calendar events.
+- Each piece of content belongs to **at most one** collection (`collectionId: null` sits in the General Vault / All Content).
+- **Children store parent IDs:** `Content` stores `collectionId`, and subfolders store `parentId` on `Collection`. Moving a card updates a single field.
+- Imported calendar events are keyed by `{ userId, source, externalUid }` so background `.ics` refreshes update changed dates cleanly without creating duplicates.
 
 ### Content types
 
 `youtube`, `twitter`, `image`, `video`, `article`, `audio`, `pdf`, `shared_brain`
 
-`shared_brain` is a saved link to someone else's shared brain.
+(`shared_brain` represents a saved link to someone else's public shared brain shown under **Shared With Me** in the sidebar.)
 
 ---
 
@@ -111,90 +124,63 @@ In words:
 
 ### 1. Sign up and sign in
 
-```
-POST /api/v1/auth/signup   { username, password }   → account created (password hashed with bcrypt)
+```text
+POST /api/v1/auth/signup   { username, password }   → account created (bcrypt hash)
 POST /api/v1/auth/signin   { username, password }   → { token }
 ```
 
-The frontend stores the token and sends it on every protected request:
+The frontend stores the JWT and sends it on protected requests:
 
-```
+```text
 Authorization: Bearer <token>
 ```
 
 ### 2. How a protected request travels
 
-```
-Request → router → authMiddleware → controller → Mongoose model → MongoDB
+```text
+Request → router → authMiddleware → Zod validator → controller → Mongoose model → MongoDB
                         │
                         └─ verifies the JWT and sets req.userId
 ```
 
-Every database query includes `userId`, for example "delete note X **that belongs to me**". A user can never read or change another user's data, even if they know its id.
+Every database query scopes by `userId`, ensuring users can never read, edit, or delete another user's private content, collections, or calendar events.
 
-### 3. Save a note
+### 3. ML Duplicate Detection & Backfill
 
-```
-POST /api/v1/content
-{ "link": "https://www.youtube.com/watch?v=...", "type": "youtube", "title": "Fractions explained" }
-```
-
-The note is saved in "All content" (`collectionId: null`). If the same user has already saved the same link in the same place, the request is rejected with `400 "You have already saved this link to your vault."`
-
-### 4. Organise into a collection
-
-```
-POST  /api/v1/collections                  { "title": "Class 5", "icon": "📘" }   → creates the collection
-PATCH /api/v1/content/<noteId>             { "collectionId": "<classId>" }        → moves the note in
+```text
+POST /api/v1/content/check-similar       { url?, title, description? }   → { hasSimilar, matches }
+POST /api/v1/content/backfill-embeddings {}                              → { processed, updated }
 ```
 
-`updateContent` reads `collectionId` in one of three ways:
+- New content automatically generates an ML vector from its title, description, and folder name.
+- `check-similar` detects normalized URL matches (`youtu.be` vs `youtube.com/watch?v=`, stripped tracking parameters) as well as hybrid semantic + keyword + folder matches.
+- Clicking **⚡ Sync ML** in the Calendar drawer backfills embeddings for older saved bookmarks.
 
-| You send | Meaning |
-|---|---|
-| *(nothing)* | Leave the note where it is. For example, editing only the title doesn't move it. |
-| `null` | Move it back to "All content". |
-| `"<collectionId>"` | Move it into that collection. The collection must be yours, otherwise you get `404`. |
+### 4. Calendar Sync & 15-Day Recall
 
-### 5. Share a collection
-
-```mermaid
-sequenceDiagram
-    participant T as Teacher
-    participant API as Memora API
-    participant DB as MongoDB
-    participant S as Student
-
-    T->>API: POST /collections/:id/share { share: true }
-    API->>DB: create a random shareHash (only if none exists)
-    API-->>T: { link: "/share/c/15ccd74f..." }
-    T->>S: sends the link
-    S->>API: GET /collections/share/15ccd74f... (no login)
-    API->>DB: find collection by hash → its content → owner's username
-    API-->>S: { username, collection: { title, icon }, content }
+```text
+PUT  /api/v1/events/sync-settings    { calendarIcsUrl?, syncFestivals? }
+POST /api/v1/events/sync             {}
+GET  /api/v1/events/recommendations?days=15
 ```
 
-- **Sharing again** returns the **same** link, so links already sent keep working.
-- **Turning sharing off** (`{ share: false }`) removes the hash, and the old link returns `404` from then on.
-- Share hashes come from `crypto.randomBytes`, so they can't be guessed.
-- The public response contains only what a viewer needs. It never includes `userId` or `shareHash`.
+- Only public `https://` `.ics` URLs are allowed (SSRF protection blocks localhost and private network ranges).
+- `syncFestivals` fetches upcoming holidays/festivals for the next 15 days and removes stale entries outside the window.
+- `getUpcomingRecommendations` runs local MiniLM similarity + keyword boosts with a word-boundary occasion check so festival links don't bleed across unrelated holidays.
+- The frontend auto-syncs quietly (with a 60-second cooldown) on dashboard load, tab focus, drawer open, and every 5 minutes while visible; offline DNS/network errors preserve cached events cleanly.
 
-### 6. Delete a collection
+### 5. Organize, bulk-delete & share collections
 
-```
-DELETE /api/v1/collections/<id>
-```
-
-Deleting a collection **never deletes its notes**. They are first moved back to "All content", and then the collection is removed.
-
-### 7. Share or save a whole brain
-
-```
-POST /api/v1/content/share      { share: true }   → { link: "/share/<hash>" }
-GET  /api/v1/content/<hash>                        → { username, content }   (public)
+```text
+POST   /api/v1/collections              { "title": "4th sem", "icon": "🧠", "parentId": null }
+PATCH  /api/v1/content/:contentId       { "collectionId": "<collectionId>" }
+POST   /api/v1/content/delete-many      { "ids": ["..."] }
+DELETE /api/v1/collections/:id
 ```
 
-A visitor who is signed in can save that brain to their own vault as a `shared_brain` item.
+- Deleting a collection **never deletes your saved links**—its items safely move back to General Vault.
+- Sharing a collection (`POST /api/v1/collections/:id/share { share: true }`) returns an unguessable `/share/c/<hash>` link; `{ share: false }` revokes it immediately (`404` thereafter).
+- Signed-in visitors can save a shared collection (`POST /api/v1/collections/save/:shareHash`) or shared brain (`POST /api/v1/content/save-brain/:shareLink`).
 
 ---
 
@@ -202,77 +188,106 @@ A visitor who is signed in can save that brain to their own vault as a `shared_b
 
 Base URL: `http://localhost:3000/api/v1`
 
-🔒 means the request must include `Authorization: Bearer <token>`.
+🔒 means the request requires `Authorization: Bearer <token>`.
 
 ### Auth
 
 | Method | Endpoint | | Description |
 |---|---|---|---|
-| POST | `/auth/signup` | | Create an account |
-| POST | `/auth/signin` | | Get a JWT |
-| GET | `/auth/me` | 🔒 | Profile of the signed-in user |
+| `POST` | `/auth/signup` | | Create an account |
+| `POST` | `/auth/signin` | | Sign in and get a JWT |
+| `GET` | `/auth/me` | 🔒 | Get the signed-in user's profile |
 
 ### Content
 
 | Method | Endpoint | | Description |
 |---|---|---|---|
-| POST | `/content` | 🔒 | Save a link |
-| GET | `/content` | 🔒 | List all of your content |
-| PATCH / PUT | `/content/:contentId` | 🔒 | Update the title or description, or move between collections |
-| DELETE | `/content/:contentId` | 🔒 | Delete a note |
-| GET | `/content/preview/metadata?url=` | 🔒 | Fetch a link preview (title, image, favicon) |
-| POST | `/content/share` | 🔒 | Create the whole-brain share link |
-| GET | `/content/:shareLink` | | Public view of a shared brain |
+| `POST` | `/content` | 🔒 | Save a link (auto-generates ML embedding; supports `description` & `collectionId`) |
+| `GET` | `/content` | 🔒 | List your content newest-first (supports `?collectionId=` filtering) |
+| `POST` | `/content/check-similar` | 🔒 | Check for exact or semantically similar saved bookmarks |
+| `POST` | `/content/backfill-embeddings` | 🔒 | Generate ML vectors for older saved bookmarks without embeddings |
+| `PUT` / `PATCH` | `/content/:contentId` | 🔒 | Update `title`, `description`, or move `collectionId` |
+| `DELETE` | `/content/:contentId` | 🔒 | Delete a single item |
+| `POST` | `/content/delete-many` | 🔒 | Bulk delete up to 100 items `{ ids }` |
+| `GET` | `/content/preview/metadata?url=` | 🔒 | Fetch link preview metadata (with bot-challenge fallback title) |
+| `POST` | `/content/import/drive-folder` | 🔒 | Recursively import a public Google Drive folder `{ url, collectionTitle?, maxDepth? }` |
+| `POST` | `/content/share` | 🔒 | Enable or disable whole-brain sharing `{ share: boolean }` |
+| `POST` | `/content/save-brain/:shareLink` | 🔒 | Save someone's shared brain to your sidebar |
+| `GET` | `/content/:shareLink` | | Public read-only view of a shared brain |
 
 ### Collections
 
 | Method | Endpoint | | Description |
 |---|---|---|---|
-| POST | `/collections` | 🔒 | Create a collection `{ title, icon? }` |
-| GET | `/collections` | 🔒 | List your collections, newest first |
-| PATCH | `/collections/:id` | 🔒 | Rename or change the icon. Only the fields you send are changed. |
-| DELETE | `/collections/:id` | 🔒 | Delete it; its notes return to "All content" |
-| POST | `/collections/:id/share` | 🔒 | `{ share: true }` returns the link; `{ share: false }` revokes it |
-| GET | `/collections/share/:shareHash` | | Public view of a shared collection |
+| `POST` | `/collections` | 🔒 | Create a collection `{ title, icon?, parentId? }` |
+| `GET` | `/collections` | 🔒 | List your collections |
+| `PATCH` | `/collections/:id` | 🔒 | Update `title`, `icon`, or `parentId` |
+| `DELETE` | `/collections/:id` | 🔒 | Delete a collection (items return safely to General Vault) |
+| `POST` | `/collections/:id/share` | 🔒 | Enable or revoke collection sharing `{ share: boolean }` |
+| `GET` | `/collections/share/:shareHash` | | Public read-only view of a shared collection |
+| `POST` | `/collections/save/:shareHash` | 🔒 | Save/clone a shared collection into your own vault |
+
+### Events & Calendar Recall
+
+| Method | Endpoint | | Description |
+|---|---|---|---|
+| `POST` | `/events` | 🔒 | Create an upcoming event and compute its ML embedding |
+| `GET` | `/events` | 🔒 | List all events belonging to the signed-in user |
+| `GET` | `/events/recommendations` | 🔒 | Get ML bookmark suggestions for events in the next `N` days (`?days=15`) |
+| `GET` | `/events/sync-settings` | 🔒 | Check calendar sync status without exposing the raw `.ics` URL |
+| `PUT` | `/events/sync-settings` | 🔒 | Save HTTPS `.ics` URL and/or `syncFestivals` toggle and sync immediately |
+| `POST` | `/events/sync` | 🔒 | Trigger personal + festival `.ics` calendar sync (keeps cache if offline) |
+| `DELETE` | `/events/:id` | 🔒 | Delete a saved event |
 
 ### Status codes
 
 | Code | Meaning |
 |---|---|
 | `200` / `201` | Success / created |
-| `400` | Invalid input: a bad id, an empty title, a wrong type, or a duplicate link |
-| `401` | Missing or invalid token |
-| `404` | Not found, **or not yours**. Both give the same answer so ids can't be probed. |
-| `409` | Moving a note into a collection that already has that link |
-| `500` | Server error. Details are logged on the server and never sent to the client. |
+| `400` | Validation error (Zod failure, bad ID, wrong type, unsafe `.ics` URL, or duplicate link) |
+| `401` | Missing or invalid JWT |
+| `404` | Resource not found or not owned by the signed-in user |
+| `409` | Conflict (e.g., moving a link into a collection that already contains it) |
+| `500` | Server error (logged server-side without leaking internals) |
+| `502` | External `.ics` feed unreachable when saving new sync settings |
 
 ---
 
 ## Project structure
 
-```
-memora/
-├── memora-backend/                 Express + TypeScript + MongoDB API
+```text
+Memora/
+├── memora-backend/                        Express 5 + TypeScript + MongoDB API
 │   └── src/
-│       ├── server.ts               connects to MongoDB, starts the server
-│       ├── app.ts                  middleware + route mounting
-│       ├── config/db.config.ts     Mongoose connection
-│       ├── middlewares/
-│       │   └── auth.middleware.ts  verifies the JWT, sets req.userId
-│       ├── models/                 user, content, collection, link, tags
+│       ├── server.ts                      Connects to MongoDB and starts HTTP server
+│       ├── app.ts                         CORS, JSON middleware, and v1 route mounting
+│       ├── config/db.config.ts            Mongoose connection
+│       ├── middlewares/auth.middleware.ts Verifies JWT and attaches req.userId
+│       ├── models/                        user, content, collection, event, link, tags
+│       ├── validators/                    Zod v4 schemas (auth, content, collection, event)
 │       ├── modules/
-│       │   ├── auth/               signup, signin, me
-│       │   ├── content/            save, list, update, delete, share brain, previews
-│       │   └── collection/         create, list, update, delete, share
-│       └── utils/hashingLink.util.ts   secure random share hashes
+│       │   ├── auth/                      signup, signin, me
+│       │   ├── content/                   CRUD, bulk delete, ML similarity, Drive import, previews, sharing
+│       │   ├── collection/                nested CRUD, share, save shared collection
+│       │   └── event/                     events CRUD, .ics sync, 15-day ML recommendations
+│       └── utils/                         embedding, icsParser, googleDrive, hashingLink, validateLink
 │
-└── memora-frontend/memora-fe/      React + Vite + Tailwind
-    └── src/
-        ├── pages/                  landing, signup, signin, dashboard, sharedPage
-        ├── components/ui/          Sidebar, Card, TopBar, modals, toasts
-        ├── hooks/useContent.tsx    loads the user's content
-        ├── types/                  shared TypeScript types
-        └── config.ts               BACKEND_URL
+├── memora-frontend/memora-fe/             React 19 + TypeScript + Vite + Tailwind CSS 4
+│   └── src/
+│       ├── App.tsx                        Routes (/, /signup, /signin, /dashboard, /share/...)
+│       ├── config.ts                      BACKEND_URL configuration
+│       ├── pages/                         landing, signup, signin, dashboard, sharedPage, sharedCollectionPage
+│       ├── components/
+│       │   ├── ui/                        TopBar, Sidebar, SidebarPreview, Card, EventsDrawer, modals, Toast
+│       │   └── collections/               CollectionsHub, FolderTreeDrawer, CollectionModal, ShareCollectionModal
+│       ├── hooks/                         useContent, useCollections, useEvents
+│       └── types/                         content, collection
+│
+└── memora-extension/                      Manifest V3 Chrome / Brave extension
+    ├── manifest.json                      Extension permissions and popup config
+    ├── background.js                      Service worker communicating with local Memora API
+    ├── content.js                         Reads page metadata and cleans tab/search suffixes
+    └── popup/                             Sign in, live duplicate check, and 1-click save UI
 ```
 
 ---
@@ -281,10 +296,12 @@ memora/
 
 | Layer | Tools |
 |---|---|
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7, Axios |
-| Backend | Node.js, Express 5, TypeScript, tsx |
-| Database | MongoDB (Atlas) with Mongoose 9 |
-| Auth | bcrypt (password hashing), jsonwebtoken (JWT) |
+| **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, Axios |
+| **Backend** | Node.js, Express 5, TypeScript, Zod 4, tsx |
+| **ML / NLP** | `@huggingface/transformers` (`Xenova/all-MiniLM-L6-v2` local embeddings) |
+| **Database** | MongoDB (Atlas) with Mongoose 9 |
+| **Extension** | Chrome / Brave Manifest V3 |
+| **Auth** | `bcrypt` (password hashing), `jsonwebtoken` (JWT) |
 
 ---
 
@@ -292,8 +309,8 @@ memora/
 
 ### Prerequisites
 
-- Node.js 20.19 or newer (required by Vite)
-- A MongoDB connection string, for example from a free MongoDB Atlas cluster
+- Node.js 20.19+ (required by Vite)
+- A MongoDB connection string (e.g. MongoDB Atlas)
 
 ### 1. Backend
 
@@ -310,15 +327,13 @@ PORT=3000
 JWT_SECRET=<any long random string>
 ```
 
-Then start it:
+Start the API server (`http://localhost:3000`):
 
 ```bash
 npm run dev
 ```
 
-The API runs at `http://localhost:3000`.
-
-Keep `PORT=3000`, because the frontend calls that address (`memora-fe/src/config.ts`).
+*(Note: Keep `PORT=3000` to match `BACKEND_URL` in `memora-frontend/memora-fe/src/config.ts`.)*
 
 ### 2. Frontend
 
@@ -330,37 +345,8 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-### 3. Try it
+### 3. Browser Extension (Optional)
 
-1. Sign up and sign in.
-2. Add a YouTube link from the dashboard.
-3. Create a collection and move the note into it with `PATCH /api/v1/content/<noteId>`.
-4. Share the collection, then open the share URL in a private window.
-
----
-
-## How the project was built
-
-The project grew in small steps, each committed on its own:
-
-| Step | What was added | Why |
-|---|---|---|
-| 1 | Auth: signup, signin, JWT middleware, `/me` | Every feature depends on knowing who the user is. |
-| 2 | Content: save, list, delete | The core idea: a place to keep links. |
-| 3 | Whole-brain sharing (`Link` model, public page) | Let others see what you have saved. |
-| 4 | Dashboard UI: cards, sidebar, profile menu, landing page | Make it usable without Postman. |
-| 5 | `Collection` model | Group content, for example one collection per class. |
-| 6 | `collectionId` on content; `link` no longer globally unique | Link a note to a collection, and allow the same link in different places. |
-| 7 | Secure share hashes (`crypto.randomBytes`) | Public links must not be guessable. |
-| 8 | Collection create / list / update / delete | Manage collections. Deleting one moves its notes back instead of losing them. |
-| 9 | Move content via `updateContent` | Put notes into a class, or take them out. |
-| 10 | Compound unique index `{ userId, link, collectionId }` | Stop exact duplicates while still allowing the same link in different collections. |
-| 11 | Share a collection and view it publicly | The goal of the project: share one class's material with that class only. |
-
----
-
-## Roadmap
-
-- `POST /content` accepting `collectionId`, to create a note directly inside a collection.
-- `GET /content?collectionId=` to list one collection's notes.
-- Collections in the dashboard: a sidebar list, a `/dashboard/c/:id` route, a per-collection Share button, and a public `/share/c/:hash` page.
+1. Open `chrome://extensions` or `brave://extensions` and enable **Developer mode**.
+2. Click **Load unpacked** and select the `memora-extension/` folder.
+3. Click the **Memora** extension icon, sign in with your Memora account, and browse normally—it will automatically check for duplicate/similar bookmarks and let you save pages in one click.

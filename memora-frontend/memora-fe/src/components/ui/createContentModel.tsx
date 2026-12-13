@@ -32,6 +32,15 @@ interface LinkMetadata {
     domain: string;
 }
 
+interface SimilarMatch {
+    _id: string;
+    title: string;
+    link: string;
+    type: string;
+    similarity: number;
+    matchReason: "exact_url" | "semantic";
+}
+
 const TYPES: { label: string; value: ContentType; renderIcon: () => React.ReactNode }[] = [
     { label: "YouTube", value: "youtube", renderIcon: () => <YoutubeIcon /> },
     { label: "Twitter / X", value: "twitter", renderIcon: () => (
@@ -124,6 +133,9 @@ export function CreateContentModal({
     const [isLinkValid, setIsLinkValid] = useState<boolean | null>(null);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const dropdownRef = useRef<HTMLDivElement | null>(null);
+    const [similarMatches, setSimilarMatches] = useState<SimilarMatch[]>([]);
+    const [checkingSimilar, setCheckingSimilar] = useState(false);
+    const similarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Google Drive Folder specific state
     const [isDriveFolder, setIsDriveFolder] = useState(false);
@@ -147,6 +159,8 @@ export function CreateContentModal({
             setIsLinkValid(null);
             setError(null);
             setIsDropdownOpen(false);
+            setSimilarMatches([]);
+            setCheckingSimilar(false);
             setIsDriveFolder(false);
             setCustomDriveTitle("");
             setDriveApiKey("");
@@ -175,6 +189,45 @@ export function CreateContentModal({
         document.addEventListener("mousedown", handleClickOutside);
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, [isDropdownOpen]);
+
+    // Debounced ML similarity check against user's existing vault
+    useEffect(() => {
+        if (!open || isDriveFolder) {
+            setSimilarMatches([]);
+            return;
+        }
+        const trimmedTitle = titleText.trim();
+        if (trimmedTitle.length < 4) {
+            setSimilarMatches([]);
+            return;
+        }
+
+        if (similarTimerRef.current) clearTimeout(similarTimerRef.current);
+        similarTimerRef.current = setTimeout(async () => {
+            try {
+                setCheckingSimilar(true);
+                const url = linkRef.current?.value?.trim() || "";
+                const res = await axios.post(
+                    `${BACKEND_URL}/api/v1/content/check-similar`,
+                    { url: url || undefined, title: trimmedTitle, description: descText.trim() },
+                    {
+                        headers: {
+                            Authorization: `Bearer ${localStorage.getItem("token")}`
+                        }
+                    }
+                );
+                setSimilarMatches(res.data?.matches || []);
+            } catch {
+                // Silent fallback so saving never blocks if ML check fails
+            } finally {
+                setCheckingSimilar(false);
+            }
+        }, 650);
+
+        return () => {
+            if (similarTimerRef.current) clearTimeout(similarTimerRef.current);
+        };
+    }, [open, isDriveFolder, titleText, descText]);
 
     const fetchMetadata = useCallback(async (url: string) => {
         if (!isValidUrl(url) || isDriveFolderUrl(url)) return;
@@ -637,6 +690,38 @@ export function CreateContentModal({
                                             <p className="text-[11px] text-gray-500 dark:text-gray-400 line-clamp-2 mt-0.5">{metadata.description}</p>
                                         )}
                                     </div>
+                                </div>
+                            )}
+
+                            {/* Smart ML Similarity Alert */}
+                            {(checkingSimilar || similarMatches.length > 0) && (
+                                <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/80 dark:bg-amber-500/10 p-3 flex flex-col gap-2 animate-in fade-in duration-200">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                                            <span>✨</span>
+                                            <span>
+                                                {checkingSimilar
+                                                    ? "Checking vault for similar bookmarks..."
+                                                    : `Already saved ${similarMatches.length} similar ${similarMatches.length === 1 ? "memory" : "memories"}`}
+                                            </span>
+                                        </span>
+                                    </div>
+                                    {similarMatches.map((m) => (
+                                        <a
+                                            key={m._id}
+                                            href={m.link}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-black/30 border border-amber-200/70 dark:border-white/10 hover:border-purple-400 transition-colors"
+                                        >
+                                            <span className="text-xs font-medium text-gray-800 dark:text-gray-200 truncate">
+                                                {m.title}
+                                            </span>
+                                            <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-700 dark:text-purple-300 shrink-0">
+                                                {m.matchReason === "exact_url" ? "Exact Link" : `${Math.round(m.similarity * 100)}% match`}
+                                            </span>
+                                        </a>
+                                    ))}
                                 </div>
                             )}
 

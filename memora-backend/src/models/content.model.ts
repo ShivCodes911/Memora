@@ -5,6 +5,7 @@ interface contentSchemaBody {
     type:string;
     title:string;
     description?:string;
+    embedding?:number[];
     tags:mongoose.Types.ObjectId[];
     userId:mongoose.Types.ObjectId;
     collectionId:mongoose.Types.ObjectId | null;
@@ -19,6 +20,7 @@ const contentSchema=new mongoose.Schema <contentSchemaBody> ({
     type:{type:String,enum:contentType,required:true},
     title:{type:String,required:true},
     description:{type:String,default:""},
+    embedding:{type:[Number],default:[],select:false},
     tags:[{type:mongoose.Schema.Types.ObjectId,ref:"Tag"}],
     userId:{type:mongoose.Schema.Types.ObjectId,ref:"User",required:true},
     collectionId:{type:mongoose.Schema.Types.ObjectId,ref:"Collection",default:null},
