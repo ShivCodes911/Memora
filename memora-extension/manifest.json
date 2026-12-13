@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Memora — Smart Second Brain",
+  "version": "1.0.0",
+  "description": "Detects semantically similar saved bookmarks while browsing and lets you save links to Memora in 1 click.",
+  "permissions": ["storage", "tabs", "activeTab"],
+  "host_permissions": [
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Memora Smart Check"
+  }
+}
