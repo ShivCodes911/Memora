@@ -8,6 +8,7 @@ dotenv.config();
 
 import app from "./app.js";
 import connectDB from "./config/db.config.js";
+import { startKeepAlive } from "./utils/keepAlive.util.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -16,6 +17,7 @@ connectDB()
 .then(()=>{
     app.listen(PORT,()=>{
     console.log(`Server is listening on PORT ${PORT}`)
+    startKeepAlive();
 })
 })
 .catch((error)=>{
