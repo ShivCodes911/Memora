@@ -8,9 +8,10 @@ interface contentSchemaBody {
     tags:mongoose.Types.ObjectId[];
     userId:mongoose.Types.ObjectId;
     collectionId:mongoose.Types.ObjectId | null;
+    isFavourite:boolean;
 };
 
-export const contentType = ["youtube", "twitter", "image", "video", "article", "audio", "pdf", "shared_brain"] as const;
+export const contentType = ["youtube", "twitter", "image", "video", "article", "audio", "pdf", "shared_brain", "reddit", "instagram"] as const;
 
 
 const contentSchema=new mongoose.Schema <contentSchemaBody> ({
@@ -20,7 +21,9 @@ const contentSchema=new mongoose.Schema <contentSchemaBody> ({
     description:{type:String,default:""},
     tags:[{type:mongoose.Schema.Types.ObjectId,ref:"Tag"}],
     userId:{type:mongoose.Schema.Types.ObjectId,ref:"User",required:true},
-    collectionId:{type:mongoose.Schema.Types.ObjectId,ref:"Collection",default:null}
+    collectionId:{type:mongoose.Schema.Types.ObjectId,ref:"Collection",default:null},
+    // old items have no field yet → treated as false
+    isFavourite:{type:Boolean,default:false}
 });
 
 // same user can't save the same link twice in the same place (same collection, or twice in "All content")

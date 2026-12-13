@@ -8,6 +8,7 @@ import { hash } from "../../utils/hashingLink.util.js";
 import { toWebLink } from "../../utils/validateLink.util.js";
 import { addContentSchema, deleteManyContentSchema, importDriveFolderSchema } from "../../validators/content.validator.js";
 import userModel from "../../models/user.model.js";
+import reminderModel from "../../models/reminder.model.js";
 import { extractDriveFolderId, fetchDriveFolderFiles } from "../../utils/googleDrive.util.js";
 
 export const addContent=async(req:Request,res:Response)=>{
@@ -104,7 +105,7 @@ export const updateContent=async(req:Request,res:Response)=>{
     try {
         const userId=req.userId;
         const contentId=req.params.contentId;
-        const {title,description,collectionId}=req.body;
+        const {title,description,collectionId,isFavourite}=req.body;
 
         if(!userId){
             return res.status(401).json({
@@ -119,7 +120,7 @@ export const updateContent=async(req:Request,res:Response)=>{
         };
 
         // only the fields that are sent go in here
-        const update:{title?:string; description?:string; collectionId?:string|null}={};
+        const update:{title?:string; description?:string; collectionId?:string|null; isFavourite?:boolean}={};
 
         if(title!==undefined){
             if(typeof title!=="string" || !title.trim()){
@@ -157,6 +158,15 @@ export const updateContent=async(req:Request,res:Response)=>{
                 };
             };
             update.collectionId=collectionId;
+        };
+
+        if(isFavourite!==undefined){
+            if(typeof isFavourite!=="boolean"){
+                return res.status(400).json({
+                    message:"isFavourite must be true or false"
+                })
+            };
+            update.isFavourite=isFavourite;
         };
 
         if(Object.keys(update).length===0){
@@ -264,6 +274,9 @@ export const deleteContent=async(req:Request,res:Response)=>{
                 message:"content not found"
             })
         }
+
+        // the note is gone, so its reminders must not fire
+        await reminderModel.deleteMany({contentId,userId});
 
 
         return res.status(200).json({
@@ -442,6 +455,8 @@ export const deleteManyContent=async(req:Request,res:Response)=>{
                 message:"No notes found"
             })
         };
+
+        await reminderModel.deleteMany({contentId:{$in:ids},userId});
 
         return res.status(200).json({
             message:"Notes deleted Successfully",
