@@ -414,10 +414,34 @@ export const Card = ({
     const isPanelOpen = isEditingDesc || isNoteExpanded;
 
     // Collapsed read-only note preview or placeholder button at the bottom of the card
-    const renderReadOnlyNote = () => {
+    const renderReadOnlyNote = (openHref?: string) => {
+        const openButton = openHref ? (
+            <a
+                href={openHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className={`h-9 px-3 rounded-xl active:scale-95 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer border shrink-0 ${
+                    isDark
+                        ? "bg-white/[0.05] hover:bg-white/10 text-gray-200 border-white/10"
+                        : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200 shadow-xs"
+                }`}
+                title="Open Original Link"
+            >
+                <span>Open</span>
+                <img
+                    width="24"
+                    height="24"
+                    src="https://img.icons8.com/material-outlined/24/external-link.png"
+                    alt="external-link"
+                    className={`w-3.5 h-3.5 object-contain ${isDark ? "invert opacity-85" : "opacity-75"}`}
+                />
+            </a>
+        ) : null;
+
         if (!descText) {
             return (
-                <div className="w-full mt-auto pt-1 pb-0.5 shrink-0">
+                <div className={`w-full mt-auto pt-1 pb-0.5 shrink-0 ${openButton ? "flex items-center gap-2" : ""}`}>
                     <button
                         type="button"
                         onClick={(e) => {
@@ -425,7 +449,7 @@ export const Card = ({
                             setIsEditingDesc(true);
                             setIsNoteExpanded(true);
                         }}
-                        className={`w-full py-2 px-3 rounded-xl border border-dashed transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs font-medium group/addnote active:scale-[0.98] ${isDark
+                        className={`${openButton ? "flex-1 min-w-0 h-9" : "w-full py-2"} px-3 rounded-xl border border-dashed transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs font-medium group/addnote active:scale-[0.98] ${isDark
                                 ? "bg-white/[0.02] hover:bg-purple-500/10 border-white/15 hover:border-purple-500/40 text-gray-400 hover:text-purple-300"
                                 : "bg-gray-50/70 hover:bg-purple-50/80 border-gray-200 hover:border-purple-300 text-gray-500 hover:text-purple-700"
                             }`}
@@ -437,12 +461,43 @@ export const Card = ({
                             className={`w-4 h-4 object-contain transition-transform group-hover/addnote:scale-110 ${isDark ? "invert opacity-70 group-hover/addnote:opacity-95" : "opacity-65 group-hover/addnote:opacity-90"
                                 }`}
                         />
-                        <span>Add note</span>
+                        <span className="truncate">{openButton ? "Notes" : "Add note"}</span>
                     </button>
+                    {openButton}
                 </div>
             );
         }
 
+        // Compact single-line pill beside Open button for Website & Twitter cards
+        if (openButton) {
+            return (
+                <div className="w-full mt-auto pt-1 pb-0.5 shrink-0 flex items-center gap-2">
+                    <div
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setIsNoteExpanded(true);
+                            setIsEditingDesc(false);
+                        }}
+                        className={`group/desc flex-1 min-w-0 h-9 rounded-xl border transition-all duration-200 cursor-pointer px-2.5 flex items-center gap-2 shadow-xs ${
+                            isDark
+                                ? "bg-purple-950/25 hover:bg-purple-900/35 border-purple-500/25 hover:border-purple-500/45 text-gray-200"
+                                : "bg-purple-50/80 hover:bg-purple-100/80 border-purple-200 hover:border-purple-300 text-gray-800"
+                        }`}
+                        title="Click to view and edit full note"
+                    >
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-400 shrink-0">
+                            Note
+                        </span>
+                        <p className={`text-xs truncate select-none font-normal ${isDark ? "text-gray-300 group-hover/desc:text-gray-100" : "text-gray-700 group-hover/desc:text-gray-900"}`}>
+                            {descText}
+                        </p>
+                    </div>
+                    {openButton}
+                </div>
+            );
+        }
+
+        // Original multi-line Note box for YouTube / Video / PDF cards
         return (
             <div className="w-full mt-auto pt-1 pb-0.5 shrink-0">
                 <div
@@ -1049,9 +1104,11 @@ export const Card = ({
 
                     {effectiveType === "twitter" && (
                         <div className="flex flex-col gap-2 w-full flex-1 min-h-0 justify-between">
-                            {/* Unified soft-rounded inner frame (matching PDF & Article cards) */}
+                            {/* Clickable preview frame (opens compact floating window over Memora) */}
                             <div
-                                className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden transition-colors ${
+                                onClick={(e) => openFloatingBrowser(normalizedLink, e)}
+                                title="Click to open post in preview window"
+                                className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden transition-colors cursor-pointer ${
                                     isDark
                                         ? "bg-black/40 border-white/10 text-white hover:border-sky-500/35"
                                         : "bg-gray-50/60 border-gray-200/90 text-black hover:border-sky-300"
@@ -1061,7 +1118,7 @@ export const Card = ({
                                 <div className="relative flex-1 min-h-0 overflow-hidden">
                                     <div className="h-full w-full overflow-y-auto overflow-x-hidden px-1.5 pt-1.5 pb-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                                         <div
-                                            className="w-full flex justify-center"
+                                            className="w-full flex justify-center pointer-events-none"
                                             style={{ zoom: 0.82 }}
                                         >
                                             <blockquote
@@ -1082,55 +1139,10 @@ export const Card = ({
                                         }`}
                                     />
                                 </div>
-
-                                {/* Action Buttons Row tucked cleanly inside the bottom of the rounded frame */}
-                                <div
-                                    className={`p-1.5 shrink-0 border-t ${
-                                        isDark ? "border-white/10 bg-[#18181b]/60" : "border-gray-200/70 bg-white/90"
-                                    }`}
-                                >
-                                    <div className="flex items-center gap-2">
-                                        <a
-                                            href={link}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="flex-1 py-1 px-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 active:scale-95 text-white text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                                        >
-                                            <img
-                                                width="50"
-                                                height="50"
-                                                src="https://img.icons8.com/ios/50/twitterx--v2.png"
-                                                alt="twitterx--v2"
-                                                className="w-3.5 h-3.5 object-contain invert brightness-125"
-                                            />
-                                            <span>View on X</span>
-                                        </a>
-                                        <a
-                                            href={link}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className={`py-1 px-2.5 rounded-xl active:scale-95 text-[11px] font-semibold transition-all flex items-center gap-1 cursor-pointer border ${
-                                                isDark
-                                                    ? "bg-white/10 hover:bg-white/20 text-gray-200 border-transparent"
-                                                    : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200 shadow-xs"
-                                            }`}
-                                            title="Open Original Link"
-                                        >
-                                            <span>Open</span>
-                                            <img
-                                                width="24"
-                                                height="24"
-                                                src="https://img.icons8.com/material-outlined/24/external-link.png"
-                                                alt="external-link"
-                                                className={`w-3.5 h-3.5 object-contain ${isDark ? "invert opacity-85" : "opacity-75"}`}
-                                            />
-                                        </a>
-                                    </div>
-                                </div>
                             </div>
 
-                            {/* Read-only note or placeholder */}
-                            {renderReadOnlyNote()}
+                            {/* Bottom row: Notes + Open */}
+                            {renderReadOnlyNote(normalizedLink)}
                         </div>
                     )}
 
@@ -1224,22 +1236,22 @@ export const Card = ({
 
                     {isArticle && (
                         <div className="flex flex-col gap-2 h-full w-full flex-1 min-h-0 justify-between">
-                            <div className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden transition-colors ${isDark
-                                    ? "bg-purple-950/10 border-purple-500/20 text-gray-200 hover:border-purple-500/40"
-                                    : "bg-gradient-to-b from-purple-50/50 to-indigo-50/30 border-purple-100/50 text-gray-600 hover:border-purple-300"
-                                }`}>
-                                {/* Visual Image / Thumbnail */}
+                            <div className="flex flex-col gap-2 min-h-0 flex-1">
+                                {/* Uncropped Website Preview Frame */}
                                 <div
                                     onClick={(e) => openFloatingBrowser(normalizedLink, e)}
-                                    className={`w-full flex-1 min-h-[95px] overflow-hidden relative flex flex-col items-center justify-center cursor-pointer group/article-thumb ${isDark ? "bg-black/40" : "bg-gray-100"
-                                        }`}
+                                    className={`w-full flex-1 min-h-[95px] rounded-2xl border overflow-hidden relative flex flex-col items-center justify-center cursor-pointer group/article-thumb transition-colors ${
+                                        isDark
+                                            ? "bg-black/40 border-white/10 hover:border-purple-500/40"
+                                            : "bg-gray-50 border-gray-200/80 hover:border-purple-300"
+                                    }`}
                                     title="Click to preview website in preview window"
                                 >
                                     {hasImage ? (
                                         <img
                                             src={metadata!.image}
                                             alt={title}
-                                            className="w-full h-full object-cover transition-transform duration-300 group-hover/article-thumb:scale-105"
+                                            className="w-full h-full object-contain transition-transform duration-300 group-hover/article-thumb:scale-[1.03]"
                                             onError={() => setImgError(true)}
                                         />
                                     ) : (
@@ -1261,44 +1273,19 @@ export const Card = ({
                                     )}
                                 </div>
 
-                                {/* Action Buttons: Preview (Left) and Open (Right) */}
-                                <div className={`p-1.5 shrink-0 border-t ${isDark ? "border-white/5" : "border-purple-100/50"}`}>
-                                    <div className="flex items-center gap-2">
-                                        {/* Preview Button (Left side) - Launches Standalone Preview Tab Window (0% blockage) */}
-                                        <button
-                                            type="button"
-                                            onClick={(e) => openFloatingBrowser(normalizedLink, e)}
-                                            className="flex-1 py-1 px-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-95 text-white text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                                            title="Preview website in new preview window (unblocked, full website)"
-                                        >
-                                            <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                                            </svg>
-                                            <span>Preview</span>
-                                        </button>
-
-                                        {/* Open Button (Right side) */}
-                                        <a
-                                            href={normalizedLink}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className={`py-1 px-2.5 rounded-xl active:scale-95 text-[11px] font-semibold transition-all flex items-center gap-1 cursor-pointer border ${isDark ? "bg-white/10 hover:bg-white/20 text-gray-200 border-transparent" : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200 shadow-xs"
-                                                }`}
-                                            title="Open Original Link"
-                                        >
-                                            <span>Open</span>
-                                            <img
-                                                width="24"
-                                                height="24"
-                                                src="https://img.icons8.com/material-outlined/24/external-link.png"
-                                                alt="external-link"
-                                                className={`w-3.5 h-3.5 object-contain ${isDark ? "invert opacity-85" : "opacity-75"}`}
-                                            />
-                                        </a>
-                                    </div>
-                                </div>
+                                {/* 2-line Article Title */}
+                                <h4
+                                    onClick={(e) => openFloatingBrowser(normalizedLink, e)}
+                                    className={`text-[13px] font-semibold line-clamp-2 shrink-0 tracking-tight leading-snug cursor-pointer ${
+                                        isDark ? "text-gray-100" : "text-gray-900"
+                                    }`}
+                                    title={title}
+                                >
+                                    {title}
+                                </h4>
                             </div>
-                            {renderReadOnlyNote()}
+
+                            {renderReadOnlyNote(normalizedLink)}
                         </div>
                     )}
                 </div>

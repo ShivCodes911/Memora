@@ -12,10 +12,12 @@ import { CollectionModal } from "../components/collections/CollectionModal";
 import { ShareCollectionModal } from "../components/collections/ShareCollectionModal";
 import { CollectionIcon, DEFAULT_COLLECTION_ICON } from "../components/collections/CollectionIcon";
 import { FolderTreeDrawer } from "../components/collections/FolderTreeDrawer";
+import { EventsDrawer } from "../components/ui/EventsDrawer";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Toast } from "../components/ui/Toast";
 import { useContent } from "../hooks/useContent";
 import { useCollections } from "../hooks/useCollections";
+import { useEvents } from "../hooks/useEvents";
 import axios from "axios";
 import { BACKEND_URL } from "../config";
 
@@ -48,6 +50,21 @@ export function Dashboard() {
   const [isShareCollectionModalOpen, setIsShareCollectionModalOpen] = useState(false);
   const [sharingCollection, setSharingCollection] = useState<Collection | null>(null);
   const [isTreeDrawerOpen, setIsTreeDrawerOpen] = useState(false);
+  const [isEventsDrawerOpen, setIsEventsDrawerOpen] = useState(false);
+  const {
+    events,
+    recommendations,
+    syncSettings,
+    loading: eventsLoading,
+    syncingCalendar,
+    refreshEventsAndRecs,
+    createEvent,
+    deleteEvent,
+    backfillEmbeddings,
+    saveSyncSettings,
+    syncCalendarNow,
+    syncIfStale,
+  } = useEvents(currentWorkspace === "personal");
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -446,8 +463,8 @@ export function Dashboard() {
     return () => window.removeEventListener("resize", updateCols);
   }, [sidebarOpen]);
 
-  // Sort chronologically ascending (_id ascending) so any newly added item goes to the last
-  const sortedContents = [...filteredContents].sort((a, b) => (a._id > b._id ? 1 : a._id < b._id ? -1 : 0));
+  // Sort newest first (_id descending) so newly added items appear at the top
+  const sortedContents = [...filteredContents].sort((a, b) => (b._id > a._id ? 1 : b._id < a._id ? -1 : 0));
 
   // Stable 20 cards per page on desktop:
   // Closed = 5 cols x 4 rows (20 cards)
@@ -459,6 +476,36 @@ export function Dashboard() {
 
   const startIndex = (safeCurrentPage - 1) * itemsPerPage;
   const paginatedContents = sortedContents.slice(startIndex, startIndex + itemsPerPage);
+
+  const handleJumpToContent = (item: { _id: string; collectionId?: string | null }) => {
+    if (item.collectionId) {
+      const parent = collections.find((c) => c._id === item.collectionId);
+      navigateToCollection(parent || null);
+    } else {
+      navigateToCollection(null);
+      setActiveTab("home");
+    }
+    setIsTreeDrawerOpen(false);
+    setIsEventsDrawerOpen(false);
+    setHighlightedCardId(item._id);
+
+    const destItems = sourceContents
+      .filter((c) => (item.collectionId ? c.collectionId === item.collectionId : true))
+      .sort((a, b) => (b._id > a._id ? 1 : b._id < a._id ? -1 : 0));
+    const itemIdx = destItems.findIndex((c) => c._id === item._id);
+    if (itemIdx !== -1) {
+      const targetPage = Math.floor(itemIdx / itemsPerPage) + 1;
+      setCurrentPage(targetPage);
+    }
+
+    setTimeout(() => {
+      const el = document.getElementById(`card-${item._id}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 250);
+    setTimeout(() => {
+      setHighlightedCardId(null);
+    }, 2800);
+  };
 
   return (
     <div className={`h-screen w-screen ${isDark ? "bg-[#191919] text-gray-200" : "bg-white text-gray-900"} font-sans flex overflow-hidden relative transition-colors duration-300`}>
@@ -560,6 +607,8 @@ export function Dashboard() {
                     : undefined
               }
               onOpenTree={isViewingAllCollections ? undefined : () => setIsTreeDrawerOpen(true)}
+              onOpenEvents={currentWorkspace === "personal" ? () => setIsEventsDrawerOpen(true) : undefined}
+              recommendationsCount={recommendations.filter((r) => r.suggestedContent.length > 0).length}
             />
           );
         })()}
@@ -1013,8 +1062,10 @@ export function Dashboard() {
         defaultCollectionId={selectedCollection ? selectedCollection._id : null}
         onSuccess={(msg?: string, importedCollection?: Collection) => {
           showToast(msg || "Memory saved successfully");
+          setCurrentPage(1);
           refresh();
           refreshCollections();
+          refreshEventsAndRecs();
           if (importedCollection) {
             navigateToCollection(importedCollection);
           }
@@ -1071,35 +1122,26 @@ export function Dashboard() {
         onSelectCollection={(col) => {
           navigateToCollection(col);
         }}
-        onSelectContent={(item) => {
-          if (item.collectionId) {
-            const parent = collections.find((c) => c._id === item.collectionId);
-            navigateToCollection(parent || null);
-          } else {
-            navigateToCollection(null);
-            setActiveTab("home");
-          }
-          setIsTreeDrawerOpen(false);
-          setHighlightedCardId(item._id);
+        onSelectContent={handleJumpToContent}
+        isDark={isDark}
+      />
 
-          // Find the exact page this card lands on so it is rendered and highlighted
-          const destItems = sourceContents
-            .filter((c) => (item.collectionId ? c.collectionId === item.collectionId : true))
-            .sort((a, b) => (a._id > b._id ? 1 : a._id < b._id ? -1 : 0));
-          const itemIdx = destItems.findIndex((c) => c._id === item._id);
-          if (itemIdx !== -1) {
-            const targetPage = Math.floor(itemIdx / itemsPerPage) + 1;
-            setCurrentPage(targetPage);
-          }
-
-          setTimeout(() => {
-            const el = document.getElementById(`card-${item._id}`);
-            el?.scrollIntoView({ behavior: "smooth", block: "center" });
-          }, 250);
-          setTimeout(() => {
-            setHighlightedCardId(null);
-          }, 2800);
-        }}
+      <EventsDrawer
+        open={isEventsDrawerOpen}
+        onClose={() => setIsEventsDrawerOpen(false)}
+        events={events}
+        recommendations={recommendations}
+        syncSettings={syncSettings}
+        loading={eventsLoading}
+        syncingCalendar={syncingCalendar}
+        onCreateEvent={createEvent}
+        onDeleteEvent={deleteEvent}
+        onBackfillEmbeddings={backfillEmbeddings}
+        onSaveSyncSettings={saveSyncSettings}
+        onSyncCalendarNow={syncCalendarNow}
+        onDrawerOpenSync={syncIfStale}
+        onSelectContent={handleJumpToContent}
+        onToast={showToast}
         isDark={isDark}
       />
 

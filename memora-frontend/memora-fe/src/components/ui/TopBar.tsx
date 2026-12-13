@@ -26,6 +26,8 @@ export interface TopBarProps {
   onFilterChange?: (filterId: string) => void;
   filterCounts?: FilterCounts;
   onOpenTree?: () => void;
+  onOpenEvents?: () => void;
+  recommendationsCount?: number;
   isSelectMode?: boolean;
   onToggleSelectMode?: () => void;
 }
@@ -111,6 +113,8 @@ export function TopBar({
   onFilterChange,
   filterCounts,
   onOpenTree,
+  onOpenEvents,
+  recommendationsCount = 0,
   isSelectMode = false,
   onToggleSelectMode,
 }: TopBarProps) {
@@ -347,6 +351,33 @@ export function TopBar({
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
               </svg>
               <span className="hidden sm:inline">{isSelectMode ? "Selecting" : "Select"}</span>
+            </button>
+          )}
+
+          {onOpenEvents && (
+            <button
+              type="button"
+              onClick={onOpenEvents}
+              className={`group relative w-8 h-8 rounded-full transition-all duration-200 cursor-pointer flex items-center justify-center active:scale-95 ${
+                isDark
+                  ? "bg-transparent hover:bg-white/[0.09]"
+                  : "bg-transparent hover:bg-gray-200/65"
+              }`}
+              aria-label="Events & ML Recall"
+            >
+              <img
+                width="24"
+                height="24"
+                src="https://img.icons8.com/parakeet-partial-filled/48/calendar--v2.png"
+                alt="calendar"
+                className={`w-4 h-4 object-contain transition-opacity ${
+                  isDark ? "invert opacity-85 group-hover:opacity-100" : "opacity-75 group-hover:opacity-100"
+                }`}
+              />
+              {recommendationsCount > 0 && (
+                <span className="w-1.5 h-1.5 rounded-full bg-purple-500 absolute top-1.5 right-1.5 animate-pulse" />
+              )}
+              {renderIconTooltip("Calender", recommendationsCount > 0 ? `${recommendationsCount} active` : undefined)}
             </button>
           )}
 
