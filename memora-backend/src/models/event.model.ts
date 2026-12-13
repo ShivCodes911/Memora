@@ -28,7 +28,8 @@ const eventSchema=new mongoose.Schema<eventSchemaBody>({
 });
 
 eventSchema.index({userId:1,eventDate:1});
-eventSchema.index({userId:1,source:1,externalUid:1},{unique:true,sparse:true});
+// only synced events (they have an externalUid) must be unique, manual events have none
+eventSchema.index({userId:1,source:1,externalUid:1},{unique:true,partialFilterExpression:{externalUid:{$type:"string"}}});
 
 const eventModel=mongoose.model("Event",eventSchema);
 

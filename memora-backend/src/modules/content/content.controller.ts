@@ -11,6 +11,7 @@ import userModel from "../../models/user.model.js";
 import reminderModel from "../../models/reminder.model.js";
 import { extractDriveFolderId, fetchDriveFolderFiles } from "../../utils/googleDrive.util.js";
 import { buildEmbeddingText, cosineSimilarity, generateEmbedding, normalizeUrlForMatch } from "../../utils/embedding.util.js";
+import { safeFetch } from "../../utils/safeUrl.util.js";
 
 export const addContent=async(req:Request,res:Response)=>{
     try {
@@ -498,12 +499,24 @@ export const deleteManyContent=async(req:Request,res:Response)=>{
 
 // from here rohit PR logic begins
 
+// decodeURIComponent throws on a broken "%" like "%ZZ", so fall back to the raw text
+const safeDecode=(text:string):string=>{
+    try {
+        return decodeURIComponent(text);
+    } catch {
+        return text;
+    }
+};
+
 export const fetchMetadata = async (req: Request, res: Response) => {
     try {
-        const urlStr = req.query.url as string;
-        if (!urlStr) {
-            return res.status(400).json({ message: "URL is required" });
-        }
+        const urlStr=req.query.url;
+        // ?url=a&url=b arrives as an array, so check the type
+        if(typeof urlStr!=="string" || !urlStr.trim()){
+            return res.status(400).json({
+                message:"URL is required"
+            })
+        };
 
         const targetUrl = urlStr.startsWith("http") ? urlStr : `https://${urlStr}`;
         const parsedUrl = new URL(targetUrl);
@@ -525,7 +538,7 @@ export const fetchMetadata = async (req: Request, res: Response) => {
         const isGoogleDriveDoc = parsedUrl.hostname.includes("drive.google.com") || parsedUrl.hostname.includes("docs.google.com");
 
         if (isPdfUrl || isGoogleDriveDoc) {
-            let cleanName = lastSegment ? decodeURIComponent(lastSegment) : `PDF Document (${parsedUrl.hostname})`;
+            let cleanName = lastSegment ? safeDecode(lastSegment) : `PDF Document (${parsedUrl.hostname})`;
             let driveImage = "";
 
             if (isGoogleDriveDoc) {
@@ -547,19 +560,25 @@ export const fetchMetadata = async (req: Request, res: Response) => {
             });
         }
 
-        const response = await fetch(targetUrl, {
+        const response=await safeFetch(targetUrl,{
             headers: {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/pdf;q=0.8,*/*;q=0.8",
                 "Accept-Language": "en-US,en;q=0.5"
             },
-            redirect: "follow",
-            signal: AbortSignal.timeout(8000)
-        });
+            signal:AbortSignal.timeout(8000)
+        },true);
+
+        // private/local address, or a redirect to one
+        if(!response){
+            return res.status(400).json({
+                message:"This link can't be previewed"
+            })
+        };
 
         const contentTypeHeader = response.headers.get("content-type") || "";
         if (contentTypeHeader.includes("application/pdf")) {
-            const cleanName = lastSegment ? decodeURIComponent(lastSegment) : `PDF Document (${parsedUrl.hostname})`;
+            const cleanName = lastSegment ? safeDecode(lastSegment) : `PDF Document (${parsedUrl.hostname})`;
             return res.status(200).json({
                 title: cleanName,
                 description: "PDF Document",
@@ -594,7 +613,7 @@ export const fetchMetadata = async (req: Request, res: Response) => {
             /^(just a moment|attention required|access denied|verify you are human)/i.test(rawTitle ?? "");
 
         const cleanSlug = lastSegment
-            ? decodeURIComponent(lastSegment).replace(/[-_]+/g, " ").trim()
+            ? safeDecode(lastSegment).replace(/[-_]+/g, " ").trim()
             : "";
         const cleanHost = parsedUrl.hostname.replace(/^www\./, "");
         const fallbackTitle = cleanSlug ? `${cleanSlug} (${cleanHost})` : cleanHost;
@@ -642,7 +661,7 @@ export const fetchMetadata = async (req: Request, res: Response) => {
             } catch { return ""; }
         })();
         return res.status(200).json({
-            title: fallbackPath ? decodeURIComponent(fallbackPath) : (fallbackDomain || "Saved PDF / Link"),
+            title: fallbackPath ? safeDecode(fallbackPath) : (fallbackDomain || "Saved PDF / Link"),
             description: "PDF Document",
             image: "",
             favicon: fallbackDomain ? `https://www.google.com/s2/favicons?domain=${fallbackDomain}&sz=64` : "",

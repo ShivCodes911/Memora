@@ -11,6 +11,7 @@ import {
     isSafeIcsUrl,
     parseIcsUpcomingEvents
 } from "../../utils/icsParser.util.js";
+import { safeFetch, isPublicUrl } from "../../utils/safeUrl.util.js";
 
 const CATEGORY_KEYWORDS:Record<string,string[]>={
     birthday:["birthday","cake","gift","present","decor","decoration","party","surprise","bake","recipe"],
@@ -321,7 +322,10 @@ async function syncFeedIntoEvents(
     source:"personal_ics"|"festival_ics",
     isFestivalFeed:boolean
 ):Promise<number>{
-    const response=await fetch(feedUrl,{signal:AbortSignal.timeout(10000)});
+    const response=await safeFetch(feedUrl,{signal:AbortSignal.timeout(10000)},false);
+    if(!response){
+        throw new Error("Calendar feed URL is not a public address");
+    };
     if(!response.ok){
         throw new Error(`Calendar feed returned status ${response.status}`);
     };
@@ -499,7 +503,7 @@ export const updateCalendarSyncSettings=async(req:Request,res:Response)=>{
 
         const {calendarIcsUrl,syncFestivals}=parsed.data;
 
-        if(calendarIcsUrl!==undefined && calendarIcsUrl!=="" && !isSafeIcsUrl(calendarIcsUrl)){
+        if(calendarIcsUrl!==undefined && calendarIcsUrl!=="" && (!isSafeIcsUrl(calendarIcsUrl) || !(await isPublicUrl(calendarIcsUrl,false)))){
             return res.status(400).json({
                 message:"Provide a valid public HTTPS .ics calendar URL"
             })
