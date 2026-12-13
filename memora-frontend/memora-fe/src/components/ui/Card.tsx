@@ -428,11 +428,6 @@ export const Card = ({
     const createdAtValue = getCreatedAt(_id, createdAt);
     const oldDate = createdAtValue ? formatDateIfOld(createdAtValue) : null;
 
-    // "jack (@jack) on X" → name "jack", handle "@jack"
-    const tweetAuthorMatch = metadata?.title?.match(/^(.*) \((@\w+)\) on X$/);
-    const tweetAuthorName = tweetAuthorMatch?.[1] || "";
-    const tweetHandle = tweetAuthorMatch?.[2] || "";
-    const tweetAvatar = metadata?.image?.includes("profile_images") ? metadata.image : "";
 
 
 
@@ -660,7 +655,6 @@ export const Card = ({
 
     return (
         <>
-            <div className={`rounded-2xl border p-5 shadow-sm transition-[shadow,transform] duration-300 ease-out flex flex-col w-full group relative overflow-hidden h-full ${isPanelOpen ? "" : "hover:shadow-xl hover:-translate-y-1"
             <div className={`rounded-2xl border p-3.5 shadow-sm transition-[shadow,transform] duration-300 ease-out flex flex-col w-full group relative overflow-hidden h-[360px] ${isPanelOpen ? "" : "hover:shadow-xl hover:-translate-y-1"
                 } ${isDark
                     ? "bg-[#1e1d1b] border-white/10 text-gray-100 hover:border-purple-500/40 shadow-black/40"
@@ -1072,7 +1066,6 @@ export const Card = ({
                                 ) : (
                                 <div
                                     onClick={() => setPlayerOpen(true)}
-                                    className={`relative w-full rounded-xl overflow-hidden bg-black/60 border border-white/10 group/thumb cursor-pointer shadow-md transition-all duration-300 aspect-video shrink-0`}
                                     className="relative w-full flex-1 min-h-[84px] rounded-2xl overflow-hidden bg-black/80 border border-white/10 group/thumb cursor-pointer shadow-md transition-all duration-300"
                                 >
                                     {effectiveType === "youtube" && ytThumbnailUrl && !thumbError ? (
@@ -1138,11 +1131,6 @@ export const Card = ({
                                 <div className="flex items-center gap-2 shrink-0">
                                     <button
                                         type="button"
-                                        onClick={() => setPlayerOpen(!playerOpen)}
-                                        className="flex-1 py-1 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 active:scale-95 text-white text-[11px] font-bold transition-all flex items-center justify-center gap-1 shadow-xs cursor-pointer"
-                                    >
-                                        <span>{effectiveType === "youtube" && playerOpen ? "✕" : "▶"}</span>
-                                        <span>{effectiveType === "youtube" && playerOpen ? "Close Video" : "Watch Video"}</span>
                                         onClick={() => setPlayerOpen(true)}
                                         className="flex-1 h-7.5 px-3 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white text-xs font-semibold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                                     >
@@ -1179,41 +1167,6 @@ export const Card = ({
 
                     {effectiveType === "twitter" && (
                         <div className="flex flex-col gap-2 w-full flex-1 min-h-0 justify-between">
-                            {/* Tweet preview built from link metadata */}
-                            <a
-                                href={normalizedLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={`flex-1 min-h-0 overflow-hidden rounded-xl border p-2.5 flex flex-col gap-1.5 transition-colors ${isDark ? "bg-black/40 border-white/10 hover:border-sky-500/40" : "bg-white border-gray-200 hover:border-sky-300"
-                                    }`}
-                                title={title}
-                            >
-                                <div className="flex items-center gap-2 shrink-0 min-w-0">
-                                    {tweetAvatar ? (
-                                        <img
-                                            src={tweetAvatar}
-                                            alt=""
-                                            referrerPolicy="no-referrer"
-                                            className="w-6 h-6 rounded-full object-cover shrink-0"
-                                        />
-                                    ) : (
-                                        <img
-                                            src="https://img.icons8.com/ios/50/twitterx--v2.png"
-                                            alt=""
-                                            className={`w-5 h-5 object-contain shrink-0 ${isDark ? "invert" : ""}`}
-                                        />
-                                    )}
-                                    <div className="min-w-0 leading-tight">
-                                        <span className={`block text-xs font-bold truncate ${isDark ? "text-gray-100" : "text-gray-800"}`}>
-                                            {tweetAuthorName || title}
-                                        </span>
-                                        {tweetHandle && <span className="block text-[10px] text-gray-400 truncate">{tweetHandle}</span>}
-                                    </div>
-                                </div>
-                                <p className={`text-xs leading-snug line-clamp-4 ${isDark ? "text-gray-300" : "text-gray-700"}`}>
-                                    {metadata?.description || "View this post on X"}
-                                </p>
-                            </a>
                             {/* Clickable preview frame (opens compact floating window over Memora) */}
                             <div
                                 onClick={(e) => openFloatingBrowser(normalizedLink, e)}

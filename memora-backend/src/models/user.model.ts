@@ -4,7 +4,7 @@ interface userSchemaBody{
     username:string,
     password:string,
     lastActiveAt:Date,
-    lastInactivityNotifiedAt:Date|null
+    lastInactivityNotifiedAt:Date|null,
     calendarIcsUrl?:string,
     syncFestivals?:boolean,
     lastCalendarSyncAt?:Date
@@ -16,7 +16,7 @@ const userSchema = new mongoose.Schema <userSchemaBody>({
     // updated by authMiddleware (max once an hour), used by the Saturday nudge
     lastActiveAt:{type:Date,default:Date.now},
     // stops a second nudge in the same week
-    lastInactivityNotifiedAt:{type:Date,default:null}
+    lastInactivityNotifiedAt:{type:Date,default:null},
     calendarIcsUrl:{type:String,default:"",select:false},
     syncFestivals:{type:Boolean,default:false},
     lastCalendarSyncAt:{type:Date}

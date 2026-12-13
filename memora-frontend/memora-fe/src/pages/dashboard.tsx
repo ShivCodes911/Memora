@@ -455,15 +455,6 @@ export function Dashboard() {
       ),
     },
     {
-      id: "tags",
-      label: "Tags",
-      icon: (
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M7 7h.01M7 3h5a1 1 0 01.707.293l7 7a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-7-7A1 1 0 013 8V4a1 1 0 011-1z" />
-        </svg>
-      ),
-    },
-    {
       id: "favorites",
       label: "Favorites",
       icon: (
@@ -648,8 +639,8 @@ export function Dashboard() {
     return () => window.removeEventListener("resize", updateCols);
   }, [sidebarOpen]);
 
-  // Sort newest first (_id descending) so any newly added item shows at the top
-  const sortedContents = [...filteredContents].sort((a, b) => (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
+  // Sort newest first (_id descending) so newly added items appear at the top
+  const sortedContents = [...filteredContents].sort((a, b) => (b._id > a._id ? 1 : b._id < a._id ? -1 : 0));
 
   // bento mosaic turned off: every card uses the same 360px cell in a plain column grid
   const isMosaic = false;
@@ -669,8 +660,6 @@ export function Dashboard() {
         return { w: 2, h: 6 }; // 2×3 = 408px
     }
   };
-  // Sort newest first (_id descending) so newly added items appear at the top
-  const sortedContents = [...filteredContents].sort((a, b) => (b._id > a._id ? 1 : b._id < a._id ? -1 : 0));
 
   // 8 tracks with the sidebar open (max 4 small cards a row), 10 when closed (max 5)
   const gridCols = sidebarOpen ? 8 : 10;
@@ -712,11 +701,9 @@ export function Dashboard() {
     const destItems = sourceContents
       .filter((c) => (item.collectionId ? c.collectionId === item.collectionId : true))
       .sort((a, b) => (b._id > a._id ? 1 : b._id < a._id ? -1 : 0));
-    const itemIdx = destItems.findIndex((c) => c._id === item._id);
-    if (itemIdx !== -1) {
-      const targetPage = Math.floor(itemIdx / itemsPerPage) + 1;
-      setCurrentPage(targetPage);
-    }
+    // lay the destination list out the same way as the grid and pick the page holding this card
+    const targetPage = buildPages(destItems).findIndex((p) => p.some((cell) => cell.item._id === item._id)) + 1;
+    if (targetPage > 0) setCurrentPage(targetPage);
 
     setTimeout(() => {
       const el = document.getElementById(`card-${item._id}`);
@@ -783,57 +770,6 @@ export function Dashboard() {
       <div className={`flex-1 h-full flex flex-col min-w-0 ${isDark ? "bg-[#191919]" : "bg-white"} overflow-hidden relative transition-[padding,margin] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]`}>
 
         {/* Top Header Bar */}
-        <TopBar
-          onHamburgerClick={() => {
-            toggleSidebar();
-            setPreviewOpen(false);
-          }}
-          onHamburgerMouseEnter={handleHamburgerMouseEnter}
-          onHamburgerMouseLeave={handleHamburgerMouseLeave}
-          isSidebarOpen={sidebarOpen}
-          onAddMemory={() => setModalOpen(true)}
-          onShareBrain={handleShare}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          activeFilter={typeFilter}
-          onFilterChange={setTypeFilter}
-          filterCounts={filterCounts}
-          isDark={isDark}
-          title={
-            currentWorkspace !== "personal" && sharedWorkspaceData
-              ? `${sharedWorkspaceData.username}'s Brain`
-              : activeTab === "collections"
-              ? selectedCollection ? (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => navigateToCollection(null)}
-                      className={`transition-colors cursor-pointer ${
-                        isDark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-purple-700 font-medium"
-                      }`}
-                    >
-                      Collections
-                    </button>
-                    <span className={isDark ? "text-gray-600" : "text-gray-400"}>/</span>
-                    <span className={`font-semibold ${isDark ? "text-gray-200" : "text-gray-900 font-bold"}`}>
-                      {selectedCollection.title}
-                    </span>
-                  </div>
-                ) : (
-                  "Collections"
-                )
-              : activeTab === "tags"
-              ? "Tags"
-              : activeTab === "favorites"
-              ? "Favorites"
-              : activeTab === "settings"
-              ? "Settings"
-              : activeTab === "chat"
-              ? "AI Chat"
-              : undefined
-          }
-          onOpenTree={() => setIsTreeDrawerOpen(true)}
-        />
         {(() => {
           const isViewingAllCollections =
             activeTab === "collections" && !selectedCollection && currentWorkspace === "personal";
@@ -877,7 +813,13 @@ export function Dashboard() {
                     ) : (
                       "Collections"
                     )
-                    : undefined
+                    : activeTab === "favorites"
+                      ? "Favorites"
+                      : activeTab === "settings"
+                        ? "Settings"
+                        : activeTab === "chat"
+                          ? "AI Chat"
+                          : undefined
               }
               onOpenTree={isViewingAllCollections ? undefined : () => setIsTreeDrawerOpen(true)}
               onOpenEvents={currentWorkspace === "personal" ? () => setIsEventsDrawerOpen(true) : undefined}
@@ -1130,23 +1072,11 @@ export function Dashboard() {
                           }
                     }
                   >
-                    {bentoCells.map(({ item, col, row, w, h }) => {
+                    {bentoCells.map(({ item, h }) => {
                       return (
                       <div
                         key={item._id}
                         id={`card-${item._id}`}
-                        style={{
-                          viewTransitionName: `card-${item._id}`,
-                          ...(isMosaic
-                            // exact spot from packPage
-                            ? { gridColumn: `${col + 1} / span ${w}`, gridRow: `${row + 1} / span ${h}` }
-                            : { height: "360px" }),
-                        }}
-                        className={`rounded-2xl ${
-                          highlightedCardId === item._id
-                            ? "ring-4 ring-purple-500 shadow-[0_0_35px_rgba(168,85,247,0.7)] scale-[1.02] animate-pulse"
-                            : ""
-                        }`}
                         style={{ viewTransitionName: `card-${item._id}` }}
                         className={`rounded-2xl ${highlightedCardId === item._id
                           ? "ring-4 ring-purple-500 shadow-[0_0_35px_rgba(168,85,247,0.7)] scale-[1.02] animate-pulse"
@@ -1435,24 +1365,6 @@ export function Dashboard() {
         onSelectCollection={(col) => {
           navigateToCollection(col);
         }}
-        onSelectContent={(item) => {
-          if (item.collectionId) {
-            const parent = collections.find((c) => c._id === item.collectionId);
-            navigateToCollection(parent || null);
-          } else {
-            navigateToCollection(null);
-            setActiveTab("home");
-          }
-          setIsTreeDrawerOpen(false);
-          setHighlightedCardId(item._id);
-
-          // Find the exact page this card lands on so it is rendered and highlighted
-          const destItems = sourceContents
-            .filter((c) => (item.collectionId ? c.collectionId === item.collectionId : true))
-            .sort((a, b) => (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
-          // lay the destination list out the same way and pick the page holding this card
-          const targetPage = buildPages(destItems).findIndex((p) => p.some((cell) => cell.item._id === item._id)) + 1;
-          if (targetPage > 0) setCurrentPage(targetPage);
         onSelectContent={handleJumpToContent}
         isDark={isDark}
       />

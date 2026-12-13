@@ -16,7 +16,6 @@ export function useContent() {
         .then((response) => {
             const list: Content[] = response.data.content || [];
             // newest first: mongo _id starts with its creation time
-            list.sort((a, b) => (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
             list.sort((a, b) => (b._id > a._id ? 1 : b._id < a._id ? -1 : 0));
             setContents(list);
         })

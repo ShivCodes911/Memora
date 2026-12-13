@@ -129,8 +129,7 @@ export const updateContent=async(req:Request,res:Response)=>{
         };
 
         // only the fields that are sent go in here
-        const update:{title?:string; description?:string; collectionId?:string|null; isFavourite?:boolean}={};
-        const update:{title?:string; description?:string; collectionId?:string|null; embedding?:number[]}={};
+        const update:{title?:string; description?:string; collectionId?:string|null; isFavourite?:boolean; embedding?:number[]}={};
 
         if(title!==undefined){
             if(typeof title!=="string" || !title.trim()){
