@@ -1,12 +1,12 @@
 import { useEffect, useState, useRef, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { Content } from "../types/content";
+import type { Content, ContentType } from "../types/content";
 import type { Collection } from "../types/collection";
 import { TopBar, type FilterCounts } from "../components/ui/TopBar";
 import { Sidebar, type NavItemConfig } from "../components/ui/Sidebar";
 import { SidebarPreview } from "../components/ui/SidebarPreview";
 import { Card } from "../components/ui/Card";
-import { CreateContentModal } from "../components/ui/createContentModel";
+import { CreateContentModal, type ContentPrefill } from "../components/ui/createContentModel";
 import { CollectionsHub } from "../components/collections/CollectionsHub";
 import { CollectionModal } from "../components/collections/CollectionModal";
 import { ShareCollectionModal } from "../components/collections/ShareCollectionModal";
@@ -20,9 +20,99 @@ import { useCollections } from "../hooks/useCollections";
 import { useEvents } from "../hooks/useEvents";
 import axios from "axios";
 import { BACKEND_URL } from "../config";
+import { TrendingPage } from "./trending";
+import { NotificationSettings } from "../components/ui/NotificationSettings";
+import { useReminders } from "../hooks/useReminders";
+import { ChatPage } from "../components/chat/ChatPage";
+import type { ChatCard } from "../hooks/useChat";
+
+// bento sizes in grid units: w = columns, h = half-rows (48px + 24px gap; 2 half-rows = 120px)
+type BentoSize = { w: number; h: number };
+type BentoCell = { item: Content; col: number; row: number; w: number; h: number };
+
+const PAGE_HALF_ROWS = 30; // 15 rows of 120px per page
+const LOOKAHEAD = 10; // how far ahead to look for a card that fits a spot
+
+// fills one page (max 15 rows tall) from the front of the queue, top-left first; removes the cards it places
+function packPage(
+  queue: Content[],
+  cols: number,
+  sizeOf: (item: Content) => BentoSize,
+  canShrink: (item: Content) => boolean
+): BentoCell[] {
+  const taken: boolean[][] = [];
+  const isTaken = (r: number, c: number) => taken[r]?.[c] === true;
+  const cells: BentoCell[] = [];
+  let r = 0;
+  let c = 0;
+
+  while (queue.length > 0) {
+    // move to the first free cell, reading left → right, top → bottom
+    while (isTaken(r, c)) {
+      c++;
+      if (c >= cols) {
+        c = 0;
+        r++;
+      }
+    }
+    if (r >= PAGE_HALF_ROWS) break; // page is full
+
+    // free columns in this row from here, and height left on the page
+    let run = 0;
+    while (c + run < cols && !isTaken(r, c + run)) run++;
+    const room = PAGE_HALF_ROWS - r;
+
+    // size a card would take here: full size, else 2×2 if it can shrink, else null
+    const sizeHere = (it: Content): BentoSize | null => {
+      const s = sizeOf(it);
+      if (s.w > run) return null;
+      if (s.h <= room) return s;
+      if (canShrink(it) && room >= 4) return { w: s.w, h: 4 };
+      return null;
+    };
+
+    const fitIndex = queue.slice(0, LOOKAHEAD).findIndex((it) => sizeHere(it) !== null);
+
+    // nothing fits this spot: leave it empty and keep going
+    if (fitIndex < 0) {
+      const row = taken[r] ?? (taken[r] = []);
+      for (let cc = c; cc < c + run; cc++) row[cc] = true;
+      continue;
+    }
+
+    const [item] = queue.splice(fitIndex, 1);
+    const size = item ? sizeHere(item) : null;
+    if (!item || !size) break;
+
+    for (let rr = r; rr < r + size.h; rr++) {
+      const rowCells = taken[rr] ?? (taken[rr] = []);
+      for (let cc = c; cc < c + size.w; cc++) rowCells[cc] = true;
+    }
+    cells.push({ item, col: c, row: r, w: size.w, h: size.h });
+  }
+  return cells;
+}
+
+// splits all cards into pages, each one already laid out
+function packPages(
+  items: Content[],
+  cols: number,
+  sizeOf: (item: Content) => BentoSize,
+  canShrink: (item: Content) => boolean
+): BentoCell[][] {
+  const queue = [...items];
+  const pages: BentoCell[][] = [];
+  while (queue.length > 0) pages.push(packPage(queue, cols, sizeOf, canShrink));
+  return pages;
+}
 
 export function Dashboard() {
   const [modalOpen, setModalOpen] = useState(false);
+  // set when the Add memory popup is opened from Trending
+  const [trendingPrefill, setTrendingPrefill] = useState<ContentPrefill | null>(null);
+  const [trendingCollectionId, setTrendingCollectionId] = useState<string | null>(null);
+  // a double click must not create two "Trending" collections
+  const creatingTrendingRef = useRef<Promise<Collection> | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<string>("home");
@@ -115,7 +205,16 @@ export function Dashboard() {
 
   const toggleTheme = () => setIsDark(!isDark);
 
-  const { contents, refresh, loading } = useContent();
+  const { contents, refresh, loading, patchLocal } = useContent();
+  const { reminderByContent, setReminder, cancelReminder } = useReminders();
+
+  // "Ask AI about this" on a card → AI Chat tab with a new chat about it.
+  // key changes each time, so the chat page starts fresh for that card
+  const [chatRequest, setChatRequest] = useState<{ card: ChatCard | null; key: number }>({ card: null, key: 0 });
+  const handleAskAI = (contentId: string, title: string) => {
+    setChatRequest((prev) => ({ card: { contentId, title }, key: prev.key + 1 }));
+    setActiveTab("chat");
+  };
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -298,6 +397,42 @@ export function Dashboard() {
     }
   }
 
+  // Trending "Save to Vault": find or create the 🔥 Trending collection, then open the Add memory popup
+  async function handleSaveTrending(prefill: ContentPrefill) {
+    try {
+      let target = collections.find((c) => c.title === "Trending" && !c.parentId);
+      if (!target) {
+        creatingTrendingRef.current ??= createCollection("Trending", "🔥");
+        target = await creatingTrendingRef.current;
+      }
+      setTrendingCollectionId(target._id);
+    } catch {
+      // couldn't create it: still let them save, to Home
+      setTrendingCollectionId(null);
+    } finally {
+      creatingTrendingRef.current = null;
+    }
+    setTrendingPrefill(prefill);
+    setModalOpen(true);
+  }
+
+  // ❤️ on a card: show it at once, save it, undo it if saving fails
+  async function handleToggleFavourite(contentId: string, isFavourite: boolean) {
+    patchLocal(contentId, { isFavourite });
+    try {
+      await axios.patch(
+        `${BACKEND_URL}/api/v1/content/${contentId}`,
+        { isFavourite },
+        { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } }
+      );
+      showToast(isFavourite ? "Added to favorites ❤️" : "Removed from favorites");
+    } catch (err) {
+      patchLocal(contentId, { isFavourite: !isFavourite });
+      showToast(axios.isAxiosError(err) && typeof err.response?.data?.message === "string"
+        ? err.response.data.message : "Couldn't update favorites");
+    }
+  }
+
   // Navigation Items Config
   const NAV_ITEMS: NavItemConfig[] = [
     {
@@ -316,6 +451,52 @@ export function Dashboard() {
       icon: (
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" />
+        </svg>
+      ),
+    },
+    {
+      id: "tags",
+      label: "Tags",
+      icon: (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M7 7h.01M7 3h5a1 1 0 01.707.293l7 7a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-7-7A1 1 0 013 8V4a1 1 0 011-1z" />
+        </svg>
+      ),
+    },
+    {
+      id: "favorites",
+      label: "Favorites",
+      icon: (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+        </svg>
+      ),
+    },
+    {
+      id: "trending",
+      label: "Trending",
+      icon: (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 17l6-6 4 4 8-8M14 7h7v7" />
+        </svg>
+      ),
+    },
+    {
+      id: "chat",
+      label: "AI Chat",
+      icon: (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+        </svg>
+      ),
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
         </svg>
       ),
     },
@@ -349,6 +530,10 @@ export function Dashboard() {
   }, [currentWorkspace, contents, sharedWorkspaceData]);
 
   const activeBaseContents = useMemo(() => {
+    // Favorites tab: only the items marked with ❤️
+    if (activeTab === "favorites") {
+      return sourceContents.filter((item) => item.isFavourite === true);
+    }
     if (activeTab === "collections" && selectedCollection) {
       return sourceContents.filter((item) => item.collectionId === selectedCollection._id);
     }
@@ -463,19 +648,54 @@ export function Dashboard() {
     return () => window.removeEventListener("resize", updateCols);
   }, [sidebarOpen]);
 
+  // Sort newest first (_id descending) so any newly added item shows at the top
+  const sortedContents = [...filteredContents].sort((a, b) => (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
+
+  // bento mosaic turned off: every card uses the same 360px cell in a plain column grid
+  const isMosaic = false;
+
+  // bento sizes (see bento-grid.md): YouTube is the 4×4 hero, the rest are 2×3 / 2×2 supporting cells
+  const getCardSpan = (type: ContentType): BentoSize => {
+    switch (type) {
+      case "youtube":
+      case "video":
+        return { w: 4, h: 8 }; // 4×4 hero = 552px
+      case "twitter":
+      case "article":
+      case "reddit":
+      case "instagram":
+        return { w: 2, h: 4 }; // 2×2 = 264px
+      default: // pdf, notes
+        return { w: 2, h: 6 }; // 2×3 = 408px
+    }
+  };
   // Sort newest first (_id descending) so newly added items appear at the top
   const sortedContents = [...filteredContents].sort((a, b) => (b._id > a._id ? 1 : b._id < a._id ? -1 : 0));
 
-  // Stable 20 cards per page on desktop:
-  // Closed = 5 cols x 4 rows (20 cards)
-  // Open   = 4 cols x 5 rows (20 cards)
-  // Perfectly balanced; no cards get evicted between pages on sidebar toggle!
-  const itemsPerPage = numCols >= 4 ? 20 : Math.max(1, numCols * 5);
-  const totalPages = Math.max(1, Math.ceil(sortedContents.length / itemsPerPage));
-  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  // 8 tracks with the sidebar open (max 4 small cards a row), 10 when closed (max 5)
+  const gridCols = sidebarOpen ? 8 : 10;
+  // pdf links saved as "article" render as pdf cards, so size them like pdfs
+  const sizeOfItem = (it: Content) => getCardSpan(isItemPdf(it) ? "pdf" : it.type);
+  const isDocument = (it: Content) => it.type === "pdf" || isItemPdf(it);
 
-  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
-  const paginatedContents = sortedContents.slice(startIndex, startIndex + itemsPerPage);
+  // a page ends when the bento grid reaches 15 rows; small screens keep simple count paging
+  const buildPages = (items: Content[]): BentoCell[][] => {
+    if (isMosaic) return packPages(items, gridCols, sizeOfItem, isDocument);
+    // stable 20 per page on desktop (5×4 closed, 4×5 open), like before
+    const perPage = numCols >= 4 ? 20 : Math.max(1, numCols * 5);
+    const out: BentoCell[][] = [];
+    for (let i = 0; i < items.length; i += perPage) {
+      out.push(items.slice(i, i + perPage).map((item) => ({ item, col: 0, row: 0, w: 1, h: 1 })));
+    }
+    return out;
+  };
+
+  const pages = buildPages(sortedContents);
+  const totalPages = Math.max(1, pages.length);
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const bentoCells: BentoCell[] = pages[safeCurrentPage - 1] ?? [];
+  const paginatedContents = bentoCells.map((cell) => cell.item); // select-all still uses this
+  const startIndex = pages.slice(0, safeCurrentPage - 1).reduce((n, p) => n + p.length, 0);
 
   const handleJumpToContent = (item: { _id: string; collectionId?: string | null }) => {
     if (item.collectionId) {
@@ -517,6 +737,7 @@ export function Dashboard() {
         activeTab={activeTab}
         onSelectTab={(tabId) => {
           setActiveTab(tabId);
+          if (tabId === "chat") setChatRequest((prev) => ({ card: null, key: prev.key }));
           if (tabId === "collections") {
             navigateToCollection(null);
           }
@@ -548,6 +769,7 @@ export function Dashboard() {
         activeTab={activeTab}
         onSelectTab={(tabId) => {
           setActiveTab(tabId);
+          if (tabId === "chat") setChatRequest((prev) => ({ card: null, key: prev.key }));
           setPreviewOpen(false);
         }}
         onLockSidebar={() => {
@@ -561,6 +783,57 @@ export function Dashboard() {
       <div className={`flex-1 h-full flex flex-col min-w-0 ${isDark ? "bg-[#191919]" : "bg-white"} overflow-hidden relative transition-[padding,margin] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]`}>
 
         {/* Top Header Bar */}
+        <TopBar
+          onHamburgerClick={() => {
+            toggleSidebar();
+            setPreviewOpen(false);
+          }}
+          onHamburgerMouseEnter={handleHamburgerMouseEnter}
+          onHamburgerMouseLeave={handleHamburgerMouseLeave}
+          isSidebarOpen={sidebarOpen}
+          onAddMemory={() => setModalOpen(true)}
+          onShareBrain={handleShare}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          activeFilter={typeFilter}
+          onFilterChange={setTypeFilter}
+          filterCounts={filterCounts}
+          isDark={isDark}
+          title={
+            currentWorkspace !== "personal" && sharedWorkspaceData
+              ? `${sharedWorkspaceData.username}'s Brain`
+              : activeTab === "collections"
+              ? selectedCollection ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => navigateToCollection(null)}
+                      className={`transition-colors cursor-pointer ${
+                        isDark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-purple-700 font-medium"
+                      }`}
+                    >
+                      Collections
+                    </button>
+                    <span className={isDark ? "text-gray-600" : "text-gray-400"}>/</span>
+                    <span className={`font-semibold ${isDark ? "text-gray-200" : "text-gray-900 font-bold"}`}>
+                      {selectedCollection.title}
+                    </span>
+                  </div>
+                ) : (
+                  "Collections"
+                )
+              : activeTab === "tags"
+              ? "Tags"
+              : activeTab === "favorites"
+              ? "Favorites"
+              : activeTab === "settings"
+              ? "Settings"
+              : activeTab === "chat"
+              ? "AI Chat"
+              : undefined
+          }
+          onOpenTree={() => setIsTreeDrawerOpen(true)}
+        />
         {(() => {
           const isViewingAllCollections =
             activeTab === "collections" && !selectedCollection && currentWorkspace === "personal";
@@ -633,6 +906,12 @@ export function Dashboard() {
                 {sharedWorkspaceLoading ? "Syncing external brain..." : "Loading workspace..."}
               </div>
             </div>
+          ) : activeTab === "trending" && currentWorkspace === "personal" ? (
+            <TrendingPage isDark={isDark} sidebarOpen={sidebarOpen} onSave={handleSaveTrending} />
+          ) : activeTab === "settings" && currentWorkspace === "personal" ? (
+            <NotificationSettings isDark={isDark} />
+          ) : activeTab === "chat" && currentWorkspace === "personal" ? (
+            <ChatPage key={chatRequest.key} isDark={isDark} initialCard={chatRequest.card} />
           ) : activeTab === "collections" && !selectedCollection && currentWorkspace === "personal" ? (
             /* Collections Hub Overview */
             <CollectionsHub
@@ -838,15 +1117,36 @@ export function Dashboard() {
               ) : (
                 <>
                   <div
-                    className="grid gap-6 items-start"
-                    style={{
-                      gridTemplateColumns: `repeat(${numCols}, minmax(0, 1fr))`
-                    }}
+                    className="grid gap-6"
+                    style={
+                      isMosaic
+                        ? {
+                            gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
+                            // fixed half-height rows (48px + 24px gap); 2 half-rows = 120px
+                            gridAutoRows: "48px",
+                          }
+                        : {
+                            gridTemplateColumns: `repeat(${numCols}, minmax(0, 1fr))`,
+                          }
+                    }
                   >
-                    {paginatedContents.map((item) => (
+                    {bentoCells.map(({ item, col, row, w, h }) => {
+                      return (
                       <div
                         key={item._id}
                         id={`card-${item._id}`}
+                        style={{
+                          viewTransitionName: `card-${item._id}`,
+                          ...(isMosaic
+                            // exact spot from packPage
+                            ? { gridColumn: `${col + 1} / span ${w}`, gridRow: `${row + 1} / span ${h}` }
+                            : { height: "360px" }),
+                        }}
+                        className={`rounded-2xl ${
+                          highlightedCardId === item._id
+                            ? "ring-4 ring-purple-500 shadow-[0_0_35px_rgba(168,85,247,0.7)] scale-[1.02] animate-pulse"
+                            : ""
+                        }`}
                         style={{ viewTransitionName: `card-${item._id}` }}
                         className={`rounded-2xl ${highlightedCardId === item._id
                           ? "ring-4 ring-purple-500 shadow-[0_0_35px_rgba(168,85,247,0.7)] scale-[1.02] animate-pulse"
@@ -860,6 +1160,9 @@ export function Dashboard() {
                           title={item.title}
                           description={item.description}
                           collectionId={item.collectionId}
+                          createdAt={item.createdAt}
+                          // pdf shrunk to 2×2 at the page bottom → let its preview shrink
+                          compact={isMosaic && h === 4 && isDocument(item)}
                           collections={collections}
                           onMoveCollection={handleMoveCollection}
                           onDelete={handleDelete}
@@ -869,9 +1172,17 @@ export function Dashboard() {
                           selected={selectedIds.includes(item._id)}
                           onToggleSelect={handleToggleSelect}
                           onStartSelect={handleStartSelect}
+                          reminder={reminderByContent.get(item._id) ?? null}
+                          onSetReminder={setReminder}
+                          onCancelReminder={cancelReminder}
+                          onAskAI={handleAskAI}
+                          isFavourite={item.isFavourite === true}
+                          // hearts only on your own content, not in a shared workspace
+                          onToggleFavourite={currentWorkspace === "personal" ? handleToggleFavourite : undefined}
                         />
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </>
               )}
@@ -885,7 +1196,7 @@ export function Dashboard() {
                   <div className="text-xs font-medium">
                     Showing{" "}
                     <span className={isDark ? "text-gray-200 font-bold" : "text-gray-900 font-bold"}>
-                      {startIndex + 1}–{Math.min(startIndex + itemsPerPage, sortedContents.length)}
+                      {startIndex + 1}–{startIndex + bentoCells.length}
                     </span>{" "}
                     of{" "}
                     <span className={isDark ? "text-gray-200 font-bold" : "text-gray-900 font-bold"}>
@@ -1057,9 +1368,11 @@ export function Dashboard() {
       {/* ── Modals & Notifications ───────────────────────────────── */}
       <CreateContentModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => { setModalOpen(false); setTrendingPrefill(null); }}
         collections={collections}
-        defaultCollectionId={selectedCollection ? selectedCollection._id : null}
+        prefill={trendingPrefill}
+        defaultCollectionId={trendingPrefill ? trendingCollectionId : selectedCollection ? selectedCollection._id : null}
+        onSetReminder={setReminder}
         onSuccess={(msg?: string, importedCollection?: Collection) => {
           showToast(msg || "Memory saved successfully");
           setCurrentPage(1);
@@ -1122,6 +1435,24 @@ export function Dashboard() {
         onSelectCollection={(col) => {
           navigateToCollection(col);
         }}
+        onSelectContent={(item) => {
+          if (item.collectionId) {
+            const parent = collections.find((c) => c._id === item.collectionId);
+            navigateToCollection(parent || null);
+          } else {
+            navigateToCollection(null);
+            setActiveTab("home");
+          }
+          setIsTreeDrawerOpen(false);
+          setHighlightedCardId(item._id);
+
+          // Find the exact page this card lands on so it is rendered and highlighted
+          const destItems = sourceContents
+            .filter((c) => (item.collectionId ? c.collectionId === item.collectionId : true))
+            .sort((a, b) => (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
+          // lay the destination list out the same way and pick the page holding this card
+          const targetPage = buildPages(destItems).findIndex((p) => p.some((cell) => cell.item._id === item._id)) + 1;
+          if (targetPage > 0) setCurrentPage(targetPage);
         onSelectContent={handleJumpToContent}
         isDark={isDark}
       />

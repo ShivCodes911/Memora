@@ -7,6 +7,12 @@ import type { Collection } from "../../types/collection";
 import { YoutubeIcon } from "../../icons/youtube";
 import { PdfIcon } from "../../icons/pdfIcon";
 
+export interface ContentPrefill {
+    link: string;
+    title: string;
+    type: ContentType;
+}
+
 interface ContentModalProps {
     open: boolean;
     onClose: () => void;
@@ -14,6 +20,8 @@ interface ContentModalProps {
     onSuccess?: (message?: string, collection?: Collection) => void;
     collections?: Collection[];
     defaultCollectionId?: string | null;
+    onSetReminder?: (contentId: string, days: number, note: string) => Promise<void>;
+    prefill?: ContentPrefill | null;   // Trending: open with the link/title already filled in
 }
 
 interface LinkMetadata {
@@ -59,6 +67,24 @@ const TYPES: { label: string; value: ContentType; renderIcon: () => React.ReactN
         </svg>
     ) },
     { label: "PDF Doc", value: "pdf", renderIcon: () => <PdfIcon className="w-4 h-4 text-red-500" /> },
+    { label: "Reddit Post", value: "reddit", renderIcon: () => (
+        <img
+            width="50"
+            height="50"
+            src="https://img.icons8.com/ios/50/reddit.png"
+            alt="reddit"
+            className="w-4 h-4 object-contain dark:invert opacity-90"
+        />
+    ) },
+    { label: "Instagram", value: "instagram", renderIcon: () => (
+        <img
+            width="50"
+            height="50"
+            src="https://img.icons8.com/ios/50/instagram-new.png"
+            alt="instagram"
+            className="w-4 h-4 object-contain dark:invert opacity-90"
+        />
+    ) },
 ];
 
 function isValidUrl(str: string): boolean {
@@ -87,6 +113,8 @@ export function CreateContentModal({
     onSuccess,
     collections = [],
     defaultCollectionId = null,
+    onSetReminder,
+    prefill = null,
 }: ContentModalProps) {
     const titleRef = useRef<HTMLInputElement | null>(null);
     const linkRef = useRef<HTMLInputElement | null>(null);
@@ -104,6 +132,7 @@ export function CreateContentModal({
     const [detectedTypeLabel, setDetectedTypeLabel] = useState<string | null>(null);
     const [isLinkValid, setIsLinkValid] = useState<boolean | null>(null);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const dropdownRef = useRef<HTMLDivElement | null>(null);
     const [similarMatches, setSimilarMatches] = useState<SimilarMatch[]>([]);
     const [checkingSimilar, setCheckingSimilar] = useState(false);
     const similarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -114,6 +143,8 @@ export function CreateContentModal({
     const [driveApiKey, setDriveApiKey] = useState("");
     const [showApiKeyInput, setShowApiKeyInput] = useState(false);
     const [recursiveSubfolders, setRecursiveSubfolders] = useState(true);
+    // optional reminder for the new card (0 = none)
+    const [remindInDays, setRemindInDays] = useState(0);
 
     // Reset state when modal opens/closes
     useEffect(() => {
@@ -135,8 +166,29 @@ export function CreateContentModal({
             setDriveApiKey("");
             setShowApiKeyInput(false);
             setRecursiveSubfolders(true);
+            setRemindInDays(0);
+
+            if (prefill) {
+                // the link box is uncontrolled (ref), so set its value directly
+                if (linkRef.current) linkRef.current.value = prefill.link;
+                setTitleText(prefill.title.slice(0, 200));
+                setType(prefill.type);
+                setIsLinkValid(true);
+            }
         }
-    }, [open, defaultCollectionId]);
+    }, [open, defaultCollectionId, prefill]);
+
+    // close the type dropdown when clicking anywhere outside it
+    useEffect(() => {
+        if (!isDropdownOpen) return;
+        const handleClickOutside = (e: MouseEvent) => {
+            if (dropdownRef.current && e.target instanceof Node && !dropdownRef.current.contains(e.target)) {
+                setIsDropdownOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [isDropdownOpen]);
 
     // Debounced ML similarity check against user's existing vault
     useEffect(() => {
@@ -261,6 +313,12 @@ export function CreateContentModal({
         } else if (val.includes("x.com") || val.includes("twitter.com")) {
             setType("twitter");
             setDetectedTypeLabel("Twitter / X");
+        } else if (val.includes("reddit.com") || val.includes("redd.it")) {
+            setType("reddit");
+            setDetectedTypeLabel("Reddit Post");
+        } else if (val.includes("instagram.com")) {
+            setType("instagram");
+            setDetectedTypeLabel("Instagram");
         } else if (isValidUrl(rawVal)) {
             setType("article");
             setDetectedTypeLabel("Article / Web Page");
@@ -334,7 +392,7 @@ export function CreateContentModal({
 
         try {
             setLoading(true);
-            await axios.post(
+            const response = await axios.post(
                 `${BACKEND_URL}/api/v1/content`,
                 { link, type, title, description, collectionId: selectedCollectionId || null },
                 {
@@ -344,7 +402,19 @@ export function CreateContentModal({
                 }
             );
 
-            if (onSuccess) onSuccess("Memory saved successfully! ✨");
+            // optional reminder: the card is already saved, so a failure here must not lose it
+            let successMsg = "Memory saved successfully! ✨";
+            const newContentId: string | undefined = response.data?.content?._id;
+            if (remindInDays > 0 && newContentId && onSetReminder) {
+                try {
+                    await onSetReminder(newContentId, remindInDays, "");
+                    successMsg = "Memory saved with a reminder ⏰";
+                } catch {
+                    successMsg = "Memory saved, but the reminder couldn't be set";
+                }
+            }
+
+            if (onSuccess) onSuccess(successMsg);
             onClose();
         } catch (err: any) {
             if (err?.response?.status === 409) {
@@ -545,7 +615,7 @@ export function CreateContentModal({
                                 <label className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block mb-2">
                                     Select Type
                                 </label>
-                                <div className="relative">
+                                <div className="relative" ref={dropdownRef}>
                                     <button
                                         type="button"
                                         onClick={() => setIsDropdownOpen(!isDropdownOpen)}
@@ -666,7 +736,7 @@ export function CreateContentModal({
                                         onChange={(e) => setSelectedCollectionId(e.target.value || null)}
                                         className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 outline-none transition-all cursor-pointer"
                                     >
-                                        <option value="">📁 General Vault (No Collection)</option>
+                                        <option value="">🏠 Home (no collection)</option>
                                         {collections.map((c) => (
                                             <option key={c._id} value={c._id}>
                                                 {c.icon || "📁"} {c.title}
@@ -725,6 +795,26 @@ export function CreateContentModal({
                                         placeholder="Add your thoughts or summary here..."
                                         className="w-full px-4 py-3 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 dark:focus:ring-purple-500/20 outline-none transition-all resize-none placeholder:text-gray-400 dark:placeholder:text-gray-600"
                                     />
+                                </div>
+                            )}
+
+                            {/* Reminder (optional) */}
+                            {onSetReminder && (
+                                <div>
+                                    <label className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block mb-1.5">
+                                        Remind me <span className="font-normal lowercase">(optional, at 12:00 PM)</span>
+                                    </label>
+                                    <select
+                                        value={remindInDays}
+                                        onChange={(e) => setRemindInDays(Number(e.target.value))}
+                                        className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 outline-none transition-all cursor-pointer"
+                                    >
+                                        <option value={0}>No reminder</option>
+                                        <option value={1}>⏰ Tomorrow</option>
+                                        <option value={3}>⏰ In 3 days</option>
+                                        <option value={7}>⏰ In 1 week</option>
+                                        <option value={30}>⏰ In 1 month</option>
+                                    </select>
                                 </div>
                             )}
                         </>

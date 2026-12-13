@@ -1,4 +1,4 @@
-export type ContentType ="youtube" | "twitter" | "image"| "video"| "article"| "audio" | "pdf" | "shared_brain";
+export type ContentType ="youtube" | "twitter" | "image"| "video"| "article"| "audio" | "pdf" | "shared_brain" | "reddit" | "instagram";
 
 export interface Content {
   _id: string;
@@ -7,4 +7,6 @@ export interface Content {
   type: ContentType;
   description?: string;
   collectionId?: string | null;
+  createdAt?: string;
+  isFavourite?: boolean;
 }
