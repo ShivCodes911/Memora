@@ -1,5 +1,6 @@
 import type {Request,Response,NextFunction} from "express";
 import jwt from "jsonwebtoken";
+import userModel from "../models/user.model.js";
 
 // checks the Bearer token and puts the user's id on req.userId
 export const authMiddleware=(req:Request,res:Response,next:NextFunction)=>{
@@ -31,6 +32,14 @@ export const authMiddleware=(req:Request,res:Response,next:NextFunction)=>{
         };
 
         req.userId=decodedToken.id;
+
+        // remember the user was active (Saturday nudge). writes at most once an hour, never blocks the request
+        const oneHourAgo=new Date(Date.now()-60*60*1000);
+        userModel.updateOne(
+            {_id:decodedToken.id,$or:[{lastActiveAt:{$lt:oneHourAgo}},{lastActiveAt:{$exists:false}}]},
+            {$set:{lastActiveAt:new Date()}}
+        ).catch((error)=>console.error("authMiddleware lastActiveAt failed",error));
+
         next();
     } catch (error) {
         if(error instanceof jwt.TokenExpiredError){
