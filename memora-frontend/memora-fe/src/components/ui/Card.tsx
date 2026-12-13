@@ -7,19 +7,10 @@ import { PdfIcon } from "../../icons/pdfIcon";
 import type { ContentType } from "../../types/content";
 import axios from "axios";
 import { BACKEND_URL } from "../../config";
-
-declare global {
-    interface Window {
-        twttr?: {
-            widgets?: {
-                load?: (element?: HTMLElement | null) => void;
-            };
-        };
-    }
-}
-
 import type { Collection } from "../../types/collection";
 import { CollectionIcon, DEFAULT_COLLECTION_ICON } from "../collections/CollectionIcon";
+import type { Reminder } from "../../types/reminder";
+import { ReminderPicker } from "./ReminderPicker";
 
 interface CardProps {
     _id: string;
@@ -28,6 +19,8 @@ interface CardProps {
     type: ContentType;
     description?: string;
     collectionId?: string | null;
+    createdAt?: string;
+    compact?: boolean; // true when the dashboard draws a pdf card at 2×2
     collections?: Collection[];
     onMoveCollection?: (contentId: string, collectionId: string | null) => void;
     onDelete?: (id: string) => void;
@@ -37,6 +30,12 @@ interface CardProps {
     selected?: boolean;
     onToggleSelect?: (id: string) => void;
     onStartSelect?: (id: string) => void;
+    reminder?: Reminder | null;
+    onSetReminder?: (contentId: string, days: number, note: string) => Promise<void>;
+    onCancelReminder?: (reminderId: string) => Promise<void>;
+    onAskAI?: (contentId: string, title: string) => void;
+    isFavourite?: boolean;
+    onToggleFavourite?: (contentId: string, isFavourite: boolean) => void;
 }
 
 interface LinkMetadata {
@@ -84,6 +83,29 @@ function getYouTubeVideoId(link: string): string | null {
     }
 }
 
+// mongo _id starts with its creation time (8 hex chars = seconds), used when createdAt is missing
+function getCreatedAt(id: string, createdAt?: string): string | null {
+    if (createdAt) return createdAt;
+    const seconds = parseInt(id.substring(0, 8), 16);
+    return Number.isNaN(seconds) ? null : new Date(seconds * 1000).toISOString();
+}
+
+// show a real date only for content 7+ days old, nothing for recent content
+function formatDateIfOld(dateStr: string): string | null {
+    const then = new Date(dateStr).getTime();
+    if (Number.isNaN(then)) return null;
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    if (Date.now() - then < sevenDaysMs) return null;
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(then);
+}
+
+// "today" / "tomorrow" / "in 5 days", counted in calendar days
+function reminderLabel(remindAt: string) {
+    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diff = Math.round((startOfDay(new Date(remindAt)) - startOfDay(new Date())) / 86400000);
+    return diff <= 0 ? "today" : diff === 1 ? "tomorrow" : `in ${diff} days`;
+}
+
 function getPdfViewerUrl(link: string) {
     try {
         const rawUrl = link.startsWith("http") ? link : `https://${link}`;
@@ -104,6 +126,8 @@ export const Card = ({
     type,
     description,
     collectionId,
+    createdAt,
+    compact,
     collections = [],
     onMoveCollection,
     onDelete,
@@ -113,12 +137,19 @@ export const Card = ({
     selected = false,
     onToggleSelect,
     onStartSelect,
+    reminder,
+    onSetReminder,
+    onCancelReminder,
+    onAskAI,
+    isFavourite = false,
+    onToggleFavourite,
 }: CardProps) => {
     const [metadata, setMetadata] = useState<LinkMetadata | null>(null);
     const [imgError, setImgError] = useState(false);
     const [readerOpen, setReaderOpen] = useState(false);
     const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const [isReminderOpen, setIsReminderOpen] = useState(false);
     const cardMenuRef = useRef<HTMLDivElement>(null);
     const [currentCollectionId, setCurrentCollectionId] = useState<string | null | undefined>(collectionId);
     const [isMovingCollection, setIsMovingCollection] = useState(false);
@@ -223,25 +254,9 @@ export const Card = ({
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [isMoveMenuOpen, isEditingDesc, isNoteExpanded, description, readerOpen, playerOpen, isFloatingPreviewActive]);
 
-    // Twitter widget loader
+    // Fetch OG metadata for every card except YouTube (twitter uses it for the tweet preview)
     useEffect(() => {
-        if (type === "twitter") {
-            if (window.twttr?.widgets?.load) {
-                window.twttr.widgets.load();
-            } else {
-                const script = document.querySelector('script[src="https://platform.twitter.com/widgets.js"]');
-                if (script) {
-                    const handleLoad = () => window.twttr?.widgets?.load?.();
-                    script.addEventListener('load', handleLoad);
-                    return () => script.removeEventListener('load', handleLoad);
-                }
-            }
-        }
-    }, [type, link, isDark]);
-
-    // Fetch OG metadata for non-media cards
-    useEffect(() => {
-        if (type === "youtube" || type === "twitter") return;
+        if (type === "youtube") return;
         let cancelled = false;
         axios.get(`${BACKEND_URL}/api/v1/content/preview/metadata`, {
             params: { url: link },
@@ -393,7 +408,9 @@ export const Card = ({
         metadata?.description === "PDF Document";
     const effectiveType = (type === "pdf" || (type === "article" && isLinkPdf)) ? "pdf" : type;
     const isSharedBrain = effectiveType === "shared_brain";
-    const isArticle = effectiveType !== "youtube" && effectiveType !== "twitter" && effectiveType !== "pdf" && effectiveType !== "shared_brain" && effectiveType !== "video";
+    const isSocialPost = effectiveType === "reddit" || effectiveType === "instagram";
+    const socialIconUrl = effectiveType === "reddit" ? "https://img.icons8.com/ios/50/reddit.png" : "https://img.icons8.com/ios/50/instagram-new.png";
+    const isArticle = effectiveType !== "youtube" && effectiveType !== "twitter" && effectiveType !== "pdf" && effectiveType !== "shared_brain" && effectiveType !== "video" && !isSocialPost;
     const hasImage = isArticle && metadata?.image && !imgError;
     const domainName = metadata?.domain || (() => { try { return new URL(normalizedLink).hostname; } catch { return ""; } })();
     const cleanDomain = useMemo(() => {
@@ -407,10 +424,19 @@ export const Card = ({
     }, [metadata?.domain, normalizedLink, isSharedBrain, effectiveType]);
     const ytVideoId = getYouTubeVideoId(link);
     const ytThumbnailUrl = ytVideoId ? `https://img.youtube.com/vi/${ytVideoId}/hqdefault.jpg` : null;
+    const createdAtValue = getCreatedAt(_id, createdAt);
+    const oldDate = createdAtValue ? formatDateIfOld(createdAtValue) : null;
+
+    // "jack (@jack) on X" → name "jack", handle "@jack"
+    const tweetAuthorMatch = metadata?.title?.match(/^(.*) \((@\w+)\) on X$/);
+    const tweetAuthorName = tweetAuthorMatch?.[1] || "";
+    const tweetHandle = tweetAuthorMatch?.[2] || "";
+    const tweetAvatar = metadata?.image?.includes("profile_images") ? metadata.image : "";
 
 
 
-    const isPanelOpen = isEditingDesc || isNoteExpanded;
+    // the slide-up panel is only used for editing; reading the note expands inline
+    const isPanelOpen = isEditingDesc;
 
     // Collapsed read-only note preview or placeholder button at the bottom of the card
     const renderReadOnlyNote = () => {
@@ -447,37 +473,39 @@ export const Card = ({
                 <div
                     onClick={(e) => {
                         e.stopPropagation();
-                        setIsNoteExpanded(true);
-                        setIsEditingDesc(false);
+                        setIsNoteExpanded(!isNoteExpanded);
                     }}
-                    className={`group/desc w-full rounded-xl border transition-all duration-200 cursor-pointer p-2.5 flex flex-col gap-1 shadow-xs ${isDark
+                    className={`group/desc w-full rounded-xl border transition-all duration-200 cursor-pointer p-2.5 flex flex-col gap-1.5 shadow-xs ${isDark
                             ? "bg-purple-950/20 hover:bg-purple-900/30 border-purple-500/25 hover:border-purple-500/45 text-gray-200"
                             : "bg-purple-50/70 hover:bg-purple-100/80 border-purple-200 hover:border-purple-300 text-gray-800"
                         }`}
-                    title="Click to view and edit full note"
+                    title={isNoteExpanded ? "Click to collapse note" : "Click to expand note"}
                 >
-                    {/* Header Row: Note tag on left, Open action on right */}
-                    <div className="flex items-center justify-between gap-1.5 shrink-0">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-400">
-                            Note
-                        </span>
-                        <span className="text-[10px] font-semibold text-purple-400 group-hover/desc:text-purple-300 flex items-center gap-1 transition-colors">
-                            <span>Open</span>
-                            <img
-                                width="24"
-                                height="24"
-                                src="https://img.icons8.com/material-outlined/24/external-link.png"
-                                alt="external-link"
-                                className={`w-3.5 h-3.5 object-contain ${isDark ? "invert opacity-85" : "opacity-75"}`}
-                            />
-                        </span>
-                    </div>
-
-                    {/* Note Snippet: 1 or 2 lines clean display */}
-                    <p className={`text-xs leading-snug line-clamp-2 select-none font-normal ${isDark ? "text-gray-300 group-hover/desc:text-gray-100" : "text-gray-700 group-hover/desc:text-gray-900"
-                        }`}>
+                    {/* 2 lines when collapsed, up to 5 lines with scroll when expanded */}
+                    <p className={`text-xs select-none font-normal ${isNoteExpanded
+                            ? "leading-relaxed whitespace-pre-wrap max-h-[7rem] overflow-y-auto"
+                            : "leading-snug line-clamp-2"
+                        } ${isDark ? "text-gray-300 group-hover/desc:text-gray-100" : "text-gray-700 group-hover/desc:text-gray-900"}`}>
                         {descText}
                     </p>
+
+                    {isNoteExpanded && (
+                        <div className="flex justify-end shrink-0">
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setIsEditingDesc(true);
+                                }}
+                                className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-purple-600 hover:bg-purple-500 active:scale-95 text-white shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+                            >
+                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                </svg>
+                                <span>Edit</span>
+                            </button>
+                        </div>
+                    )}
                 </div>
             </div>
         );
@@ -496,8 +524,8 @@ export const Card = ({
                         : "translate-y-full opacity-0 pointer-events-none"
                     }`}
             >
-                {/* 1. Edit Mode */}
-                {isEditingDesc ? (
+                {/* Edit Mode (reading the note happens inline in renderReadOnlyNote) */}
+                {isEditingDesc && (
                     <>
                         {/* Editor Header */}
                         <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-white/10 shrink-0">
@@ -565,60 +593,6 @@ export const Card = ({
                             </button>
                         </div>
                     </>
-                ) : (
-                    /* 2. Expanded / Open Note Reading Mode */
-                    <>
-                        {/* Note Reading Header */}
-                        <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-white/10 shrink-0">
-                            <div className="flex items-center gap-2">
-                                <span className="p-1 rounded-md bg-purple-500/15 text-purple-400 text-xs">📝</span>
-                                <span className="text-xs font-semibold tracking-wide text-purple-400">
-                                    Description
-                                </span>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setIsNoteExpanded(false)}
-                                className={`p-1 rounded-lg text-xs transition-colors cursor-pointer ${isDark ? "text-gray-400 hover:text-white hover:bg-white/10" : "text-gray-500 hover:text-gray-900 hover:bg-gray-100"
-                                    }`}
-                                title="Close note (Esc)"
-                            >
-                                ✕
-                            </button>
-                        </div>
-
-                        {/* Note Full Text Box */}
-                        <div className={`flex-1 min-h-0 rounded-xl p-3 border overflow-y-auto leading-relaxed text-xs shadow-inner select-text ${isDark
-                                ? "bg-[#121212]/70 border-white/10 text-gray-200"
-                                : "bg-gray-50 border-gray-200 text-gray-800"
-                            }`}>
-                            <p className="whitespace-pre-wrap leading-relaxed">{descText}</p>
-                        </div>
-
-                        {/* Bottom Bar with Close and Edit Button at Bottom Right */}
-                        <div className="flex items-center justify-between pt-2.5 mt-auto shrink-0 border-t border-white/5">
-                            <button
-                                type="button"
-                                onClick={() => setIsNoteExpanded(false)}
-                                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-1 ${isDark ? "text-gray-400 hover:text-gray-200 hover:bg-white/5" : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-                                    }`}
-                            >
-                                <span>✕</span>
-                                <span>Close</span>
-                            </button>
-                            {/* Edit Button Come Bottom Right */}
-                            <button
-                                type="button"
-                                onClick={() => setIsEditingDesc(true)}
-                                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-purple-600 hover:bg-purple-500 active:scale-95 text-white shadow-md hover:shadow-purple-500/25 transition-all cursor-pointer flex items-center gap-1.5 ml-auto"
-                            >
-                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                                </svg>
-                                <span>Edit</span>
-                            </button>
-                        </div>
-                    </>
                 )}
             </div>
         );
@@ -630,7 +604,7 @@ export const Card = ({
 
     return (
         <>
-            <div className={`rounded-2xl border p-5 shadow-sm transition-[shadow,transform] duration-300 ease-out flex flex-col w-full group relative overflow-hidden h-[360px] ${isPanelOpen ? "" : "hover:shadow-xl hover:-translate-y-1"
+            <div className={`rounded-2xl border p-5 shadow-sm transition-[shadow,transform] duration-300 ease-out flex flex-col w-full group relative overflow-hidden h-full ${isPanelOpen ? "" : "hover:shadow-xl hover:-translate-y-1"
                 } ${isDark
                     ? "bg-[#1e1d1b] border-white/10 text-gray-100 hover:border-purple-500/40 shadow-black/40"
                     : "bg-white border-gray-200/80 text-gray-800"
@@ -696,6 +670,13 @@ export const Card = ({
                                     }}
                                 />
                             )}
+                            {isSocialPost && (
+                                <img
+                                    src={socialIconUrl}
+                                    alt={effectiveType}
+                                    className={`w-3.5 h-3.5 object-contain ${isDark ? "invert" : ""}`}
+                                />
+                            )}
                             {isSharedBrain && (
                                 <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
@@ -735,6 +716,30 @@ export const Card = ({
 
                     {/* Actions: Clean ··· Menu Button & Move Dropdown */}
                     <div className="relative flex items-center gap-1" ref={cardMenuRef}>
+                        {/* Favourite toggle: saved through the dashboard; hidden in a shared workspace */}
+                        {onToggleFavourite && (
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleFavourite(_id, !isFavourite);
+                            }}
+                            className={`p-1 rounded-md transition-all cursor-pointer ${
+                                isFavourite
+                                    ? "text-pink-500"
+                                    : isDark
+                                    ? "text-gray-400 hover:text-white hover:bg-white/10 opacity-70 group-hover:opacity-100"
+                                    : "text-gray-500 hover:text-gray-900 hover:bg-gray-100 opacity-70 group-hover:opacity-100"
+                            }`}
+                            title={isFavourite ? "Remove from favourites" : "Add to favourites"}
+                            aria-pressed={isFavourite}
+                        >
+                            <svg className="w-4 h-4" fill={isFavourite ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                            </svg>
+                        </button>
+                        )}
+
                         <button
                             type="button"
                             onClick={(e) => {
@@ -775,6 +780,40 @@ export const Card = ({
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                                         </svg>
                                         <span>Move to Collection</span>
+                                    </button>
+                                )}
+
+                                {/* Remind me */}
+                                {onSetReminder && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsMenuOpen(false);
+                                            setIsReminderOpen(true);
+                                        }}
+                                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors flex items-center gap-2 cursor-pointer ${
+                                            isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
+                                        }`}
+                                    >
+                                        <span className="w-3.5 text-center text-[11px]">⏰</span>
+                                        <span>{reminder ? "Edit reminder" : "Remind me"}</span>
+                                    </button>
+                                )}
+
+                                {/* Ask AI */}
+                                {onAskAI && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsMenuOpen(false);
+                                            onAskAI(_id, title);
+                                        }}
+                                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors flex items-center gap-2 cursor-pointer ${
+                                            isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
+                                        }`}
+                                    >
+                                        <span className="w-3.5 text-center text-[11px]">✨</span>
+                                        <span>Ask AI about this</span>
                                     </button>
                                 )}
 
@@ -935,6 +974,23 @@ export const Card = ({
                                 </div>
                             </div>
                         )}
+
+                        {/* Remind me popover */}
+                        {isReminderOpen && onSetReminder && (
+                            <ReminderPicker
+                                isDark={!!isDark}
+                                reminder={reminder ?? null}
+                                onSave={async (days, note) => {
+                                    await onSetReminder(_id, days, note);
+                                    onCopyToast?.("Reminder set ⏰");
+                                }}
+                                onRemove={reminder && onCancelReminder ? async () => {
+                                    await onCancelReminder(reminder._id);
+                                    onCopyToast?.("Reminder removed");
+                                } : undefined}
+                                onClose={() => setIsReminderOpen(false)}
+                            />
+                        )}
                     </div>
                 </div>
 
@@ -943,11 +999,21 @@ export const Card = ({
                     {(effectiveType === "youtube" || effectiveType === "video") && (
                         <div className="flex flex-col gap-2.5 w-full flex-1 min-h-0 justify-between">
                             <div className="flex flex-col gap-2 min-h-0 flex-1">
-                                {/* 1. Video Thumbnail / Preview */}
+                                {/* 1. Inline YouTube player (16:9) or Video Thumbnail / Preview */}
+                                {effectiveType === "youtube" && playerOpen ? (
+                                <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-white/10 shadow-md shrink-0">
+                                    <iframe
+                                        src={ytVideoId ? `https://www.youtube.com/embed/${ytVideoId}?autoplay=1` : getYouTubeEmbedUrl(link)}
+                                        title={title}
+                                        className="absolute inset-0 w-full h-full border-0"
+                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                        allowFullScreen
+                                    />
+                                </div>
+                                ) : (
                                 <div
                                     onClick={() => setPlayerOpen(true)}
-                                    className={`relative w-full rounded-xl overflow-hidden bg-black/60 border border-white/10 group/thumb cursor-pointer shadow-md transition-all duration-300 flex-1 ${descText ? "min-h-[80px] max-h-[95px]" : "min-h-[110px] max-h-[130px]"
-                                        }`}
+                                    className={`relative w-full rounded-xl overflow-hidden bg-black/60 border border-white/10 group/thumb cursor-pointer shadow-md transition-all duration-300 aspect-video shrink-0`}
                                 >
                                     {effectiveType === "youtube" && ytThumbnailUrl && !thumbError ? (
                                         <img
@@ -988,6 +1054,7 @@ export const Card = ({
                                         </div>
                                     </div>
                                 </div>
+                                )}
 
                                 {/* 2. Video Title */}
                                 <h4 className={`text-xs font-bold truncate shrink-0 tracking-tight ${isDark ? "text-gray-100" : "text-gray-800"}`} title={title}>
@@ -998,11 +1065,11 @@ export const Card = ({
                                 <div className="flex items-center gap-2 shrink-0 mb-0.5">
                                     <button
                                         type="button"
-                                        onClick={() => setPlayerOpen(true)}
+                                        onClick={() => setPlayerOpen(!playerOpen)}
                                         className="flex-1 py-1 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 active:scale-95 text-white text-[11px] font-bold transition-all flex items-center justify-center gap-1 shadow-xs cursor-pointer"
                                     >
-                                        <span>▶</span>
-                                        <span>Watch Video</span>
+                                        <span>{effectiveType === "youtube" && playerOpen ? "✕" : "▶"}</span>
+                                        <span>{effectiveType === "youtube" && playerOpen ? "Close Video" : "Watch Video"}</span>
                                     </button>
                                     <a
                                         href={link}
@@ -1033,15 +1100,41 @@ export const Card = ({
 
                     {effectiveType === "twitter" && (
                         <div className="flex flex-col gap-2 w-full flex-1 min-h-0 justify-between">
-                            {/* Twitter Embed Container with hidden scrollbars and clean framing */}
-                            <div className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-xl border flex justify-center [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-1 ${isDark ? "bg-black/40 border-white/10 text-white" : "bg-white border-gray-200 text-black"
-                                }`}>
-                                <div className="w-full max-w-full flex justify-center">
-                                    <blockquote className="twitter-tweet m-0" data-theme={isDark ? "dark" : "light"} data-dnt="true">
-                                        <a href={link.replace("x.com", "twitter.com")}></a>
-                                    </blockquote>
+                            {/* Tweet preview built from link metadata */}
+                            <a
+                                href={normalizedLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`flex-1 min-h-0 overflow-hidden rounded-xl border p-2.5 flex flex-col gap-1.5 transition-colors ${isDark ? "bg-black/40 border-white/10 hover:border-sky-500/40" : "bg-white border-gray-200 hover:border-sky-300"
+                                    }`}
+                                title={title}
+                            >
+                                <div className="flex items-center gap-2 shrink-0 min-w-0">
+                                    {tweetAvatar ? (
+                                        <img
+                                            src={tweetAvatar}
+                                            alt=""
+                                            referrerPolicy="no-referrer"
+                                            className="w-6 h-6 rounded-full object-cover shrink-0"
+                                        />
+                                    ) : (
+                                        <img
+                                            src="https://img.icons8.com/ios/50/twitterx--v2.png"
+                                            alt=""
+                                            className={`w-5 h-5 object-contain shrink-0 ${isDark ? "invert" : ""}`}
+                                        />
+                                    )}
+                                    <div className="min-w-0 leading-tight">
+                                        <span className={`block text-xs font-bold truncate ${isDark ? "text-gray-100" : "text-gray-800"}`}>
+                                            {tweetAuthorName || title}
+                                        </span>
+                                        {tweetHandle && <span className="block text-[10px] text-gray-400 truncate">{tweetHandle}</span>}
+                                    </div>
                                 </div>
-                            </div>
+                                <p className={`text-xs leading-snug line-clamp-4 ${isDark ? "text-gray-300" : "text-gray-700"}`}>
+                                    {metadata?.description || "View this post on X"}
+                                </p>
+                            </a>
 
                             {/* Action Buttons Row matching Video & PDF cards for perfect symmetry */}
                             <div className="flex items-center gap-2 shrink-0">
@@ -1084,6 +1177,84 @@ export const Card = ({
                         </div>
                     )}
 
+                    {isSocialPost && (
+                        <div className="flex flex-col gap-2 w-full flex-1 min-h-0 justify-between">
+                            {/* Post preview image from link metadata, falls back to the platform icon */}
+                            <a
+                                href={normalizedLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`flex-1 min-h-0 rounded-xl border overflow-hidden flex items-center justify-center group/social-thumb ${isDark ? "bg-black/40 border-white/10" : "bg-gray-100 border-gray-200"
+                                    }`}
+                                title={title}
+                            >
+                                {metadata?.image && !imgError ? (
+                                    <img
+                                        src={metadata.image}
+                                        alt={title}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-cover transition-transform duration-300 group-hover/social-thumb:scale-105"
+                                        onError={() => setImgError(true)}
+                                    />
+                                ) : (
+                                    <div className="flex flex-col items-center justify-center gap-2 p-3">
+                                        <img
+                                            src={socialIconUrl}
+                                            alt=""
+                                            className={`w-8 h-8 object-contain ${isDark ? "invert opacity-80" : "opacity-70"}`}
+                                        />
+                                        <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? "text-gray-400" : "text-gray-500"}`}>
+                                            {effectiveType === "reddit" ? "Reddit Post" : "Instagram Post"}
+                                        </span>
+                                    </div>
+                                )}
+                            </a>
+
+                            {/* Post Title */}
+                            <h4 className={`text-xs font-bold truncate shrink-0 tracking-tight ${isDark ? "text-gray-100" : "text-gray-800"}`} title={title}>
+                                {title}
+                            </h4>
+
+                            {/* Action Buttons Row matching the Twitter card */}
+                            <div className="flex items-center gap-2 shrink-0">
+                                <a
+                                    href={normalizedLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`flex-1 py-1 px-2.5 rounded-lg active:scale-95 text-white text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer ${effectiveType === "reddit" ? "bg-orange-600 hover:bg-orange-700" : "bg-pink-600 hover:bg-pink-700"
+                                        }`}
+                                >
+                                    <img
+                                        src={socialIconUrl}
+                                        alt=""
+                                        className="w-3.5 h-3.5 object-contain invert brightness-125"
+                                    />
+                                    <span>{effectiveType === "reddit" ? "View on Reddit" : "View on Instagram"}</span>
+                                </a>
+                                <a
+                                    href={normalizedLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`py-1 px-2.5 rounded-lg active:scale-95 text-[11px] font-semibold transition-all flex items-center gap-1 cursor-pointer border ${isDark ? "bg-white/10 hover:bg-white/20 text-gray-200 border-transparent" : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200 shadow-xs"
+                                        }`}
+                                    title="Open Original Link"
+                                >
+                                    <span>Open</span>
+                                    <img
+                                        width="24"
+                                        height="24"
+                                        src="https://img.icons8.com/material-outlined/24/external-link.png"
+                                        alt="external-link"
+                                        className={`w-3.5 h-3.5 object-contain ${isDark ? "invert opacity-85" : "opacity-75"}`}
+                                    />
+                                </a>
+                            </div>
+
+                            {/* Read-only note or placeholder */}
+                            {renderReadOnlyNote()}
+                        </div>
+                    )}
+
                     {effectiveType === "pdf" && (
                         <div className="flex flex-col gap-2 h-full w-full flex-1 min-h-0 justify-between">
                             <div className={`flex-1 min-h-0 flex flex-col rounded-xl border overflow-hidden transition-colors ${isDark
@@ -1093,7 +1264,7 @@ export const Card = ({
                                 {/* PDF Smart Thumbnail */}
                                 <div
                                     onClick={() => setReaderOpen(true)}
-                                    className={`w-full flex-1 min-h-[95px] overflow-hidden relative flex flex-col items-center justify-center gap-2 cursor-pointer group/pdf-thumb ${isDark
+                                    className={`w-full flex-1 ${compact ? "min-h-0" : "min-h-[95px]"} overflow-hidden relative flex flex-col items-center justify-center gap-2 cursor-pointer group/pdf-thumb ${isDark
                                             ? 'bg-gradient-to-br from-red-950/40 via-[#18181b] to-black'
                                             : 'bg-gradient-to-br from-red-50 via-white to-red-50/30'
                                         }`}
@@ -1116,14 +1287,17 @@ export const Card = ({
                                         }
                                         return (
                                             <>
-                                                <div className={`p-2.5 rounded-2xl shadow-sm ${isDark ? 'bg-red-500/10 text-red-500 border border-red-500/20 shadow-red-900/20'
+                                                {/* compact (2×2) cards get a smaller icon and no label so the preview fits */}
+                                                <div className={`${compact ? "p-1.5" : "p-2.5"} rounded-2xl shadow-sm ${isDark ? 'bg-red-500/10 text-red-500 border border-red-500/20 shadow-red-900/20'
                                                         : 'bg-red-100 text-red-600 border border-red-200 shadow-red-200/50'
                                                     }`}>
-                                                    <PdfIcon className="w-7 h-7" />
+                                                    <PdfIcon className={compact ? "w-5 h-5" : "w-7 h-7"} />
                                                 </div>
-                                                <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? "text-red-400/80" : "text-red-600/80"}`}>
-                                                    PDF Document
-                                                </span>
+                                                {!compact && (
+                                                    <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? "text-red-400/80" : "text-red-600/80"}`}>
+                                                        PDF Document
+                                                    </span>
+                                                )}
                                             </>
                                         );
                                     })()}
@@ -1251,6 +1425,22 @@ export const Card = ({
                     )}
                 </div>
 
+                {/* Reminder badge + relative saved time */}
+                {(oldDate || reminder) && (
+                    <div className="pt-1.5 shrink-0 flex items-center justify-between gap-2">
+                        {reminder ? (
+                            <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setIsReminderOpen(true); }}
+                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 cursor-pointer"
+                            >
+                                ⏰ {reminderLabel(reminder.remindAt)}
+                            </button>
+                        ) : <span />}
+                        {oldDate && <span className="text-[10px] text-gray-400">{oldDate}</span>}
+                    </div>
+                )}
+
                 {/* Upward-Opening Note Panel (Reading / Expanded Mode and Edit Mode) */}
                 {renderUpwardNoteEditor()}
             </div>
@@ -1318,7 +1508,7 @@ export const Card = ({
             )}
 
             {/* Video Player Modal Overlay (YouTube & Native Video) */}
-            {playerOpen && typeof document !== "undefined" && createPortal(
+            {playerOpen && effectiveType === "video" && typeof document !== "undefined" && createPortal(
                 <div
                     onClick={() => setPlayerOpen(false)}
                     className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-2xl flex flex-col items-center justify-center p-4 sm:p-8 animate-in fade-in duration-200"

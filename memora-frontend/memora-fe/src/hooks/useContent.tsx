@@ -15,7 +15,8 @@ export function useContent() {
         })
         .then((response) => {
             const list: Content[] = response.data.content || [];
-            list.sort((a, b) => (a._id > b._id ? 1 : a._id < b._id ? -1 : 0));
+            // newest first: mongo _id starts with its creation time
+            list.sort((a, b) => (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
             setContents(list);
         })
         .catch((err) => {
@@ -37,5 +38,10 @@ export function useContent() {
         };
     }, []);
 
-    return { contents, refresh, loading };
+    // change one item on screen right away; the 3s refresh then confirms it from the server
+    function patchLocal(id: string, changes: Partial<Content>) {
+        setContents((prev) => prev.map((item) => (item._id === id ? { ...item, ...changes } : item)));
+    }
+
+    return { contents, refresh, loading, patchLocal };
 }
