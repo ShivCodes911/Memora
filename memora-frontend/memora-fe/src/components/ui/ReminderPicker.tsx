@@ -57,11 +57,34 @@ export function ReminderPicker({ isDark, reminder, onSave, onRemove, onClose }: 
     <div
       ref={ref}
       onClick={(e) => e.stopPropagation()}
-      className={`absolute right-0 top-7 z-50 w-60 rounded-xl border p-3 shadow-2xl backdrop-blur-xl ${
+      className={`absolute right-0 top-6 z-50 w-60 rounded-xl border p-2.5 shadow-2xl backdrop-blur-xl ${
         isDark ? "bg-[#18181b]/98 border-white/10 text-gray-200" : "bg-white/98 border-gray-200 text-gray-800"
       }`}
     >
-      <p className="text-xs font-semibold mb-2">⏰ Remind me in</p>
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-1.5">
+          <img
+            width="16"
+            height="16"
+            src="https://img.icons8.com/sf-black-filled/64/clock.png"
+            alt="clock"
+            className={`w-4 h-4 object-contain shrink-0 ${
+              isDark ? "invert opacity-90" : "opacity-80"
+            }`}
+          />
+          <p className="text-xs font-semibold">Remind me in</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close reminder picker"
+          className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] cursor-pointer transition-colors ${
+            isDark ? "text-gray-400 hover:text-white hover:bg-white/10" : "text-gray-500 hover:text-gray-800 hover:bg-gray-100"
+          }`}
+        >
+          ✕
+        </button>
+      </div>
 
       <div className="flex flex-wrap gap-1.5 mb-2">
         {PRESETS.map((preset) => (
@@ -71,14 +94,16 @@ export function ReminderPicker({ isDark, reminder, onSave, onRemove, onClose }: 
         ))}
       </div>
 
-      <label className="flex items-center gap-2 text-[11px] mb-2">
+      <label className="flex items-center gap-2 text-[11px] mb-1.5">
         <input
           type="number"
           min={1}
           max={365}
           value={days}
           onChange={(e) => setDays(Math.min(365, Math.max(1, Number(e.target.value) || 1)))}
-          className={`w-16 px-2 py-1 rounded-md text-xs outline-none ${isDark ? "bg-white/5" : "bg-gray-100"}`}
+          className={`w-16 px-2 py-1 rounded-md text-xs outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+            isDark ? "bg-white/5 [color-scheme:dark]" : "bg-gray-100"
+          }`}
         />
         <span className="text-gray-400">days, at 12:00 PM</span>
       </label>
@@ -89,20 +114,22 @@ export function ReminderPicker({ isDark, reminder, onSave, onRemove, onClose }: 
         value={note}
         onChange={(e) => setNote(e.target.value)}
         placeholder="Why? (optional)"
-        className={`w-full px-2 py-1 rounded-md text-xs outline-none mb-2 ${isDark ? "bg-white/5 placeholder:text-gray-500" : "bg-gray-100 placeholder:text-gray-400"}`}
+        className={`w-full px-2 py-1 rounded-md text-xs outline-none mb-1.5 ${isDark ? "bg-white/5 placeholder:text-gray-500" : "bg-gray-100 placeholder:text-gray-400"}`}
       />
 
       {pushOff && (
-        <p className="text-[10px] text-amber-500 mb-2">Turn on notifications in Settings to get this as a popup.</p>
+        <p className="text-[10px] leading-tight text-amber-500 mb-1.5">
+          Enable notifications in Settings for popups.
+        </p>
       )}
-      {error && <p className="text-[10px] text-red-400 mb-2">{error}</p>}
+      {error && <p className="text-[10px] text-red-400 mb-1.5">{error}</p>}
 
       <div className="flex gap-2">
         <button
           type="button"
           disabled={saving}
           onClick={() => run(() => onSave(days, note))}
-          className="flex-1 px-3 py-1.5 rounded-md bg-purple-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+          className="flex-1 px-3 py-1.5 rounded-md bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
         >
           {reminder ? "Update" : "Set reminder"}
         </button>

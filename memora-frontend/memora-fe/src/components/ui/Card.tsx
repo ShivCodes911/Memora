@@ -714,7 +714,7 @@ export const Card = ({
                                     height="16"
                                     src="https://img.icons8.com/ios/50/twitterx--v2.png"
                                     alt="twitter"
-                                    className={`w-3.5 h-3.5 object-contain ${isDark ? "invert" : ""}`}
+                                    className={`w-4 h-4 object-contain ${isDark ? "invert" : ""}`}
                                 />
                             )}
                             {effectiveType === "pdf" && (
@@ -733,7 +733,7 @@ export const Card = ({
                                 <img
                                     src={socialIconUrl}
                                     alt={effectiveType}
-                                    className={`w-3.5 h-3.5 object-contain ${isDark ? "invert" : ""}`}
+                                    className={`w-4 h-4 object-contain ${isDark ? "invert" : ""}`}
                                 />
                             )}
                             {isSharedBrain && (
@@ -743,9 +743,9 @@ export const Card = ({
                             )}
                             {isArticle && (
                                 metadata?.favicon ? (
-                                    <img src={metadata.favicon} alt="" className="w-3.5 h-3.5 rounded-xs" />
+                                    <img src={metadata.favicon} alt="" className="w-4 h-4 object-contain rounded-xs" />
                                 ) : (
-                                    <svg className={`w-3.5 h-3.5 ${isDark ? "text-purple-400" : "text-purple-600"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <svg className={`w-4 h-4 ${isDark ? "text-purple-400" : "text-purple-600"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
                                     </svg>
                                 )
@@ -835,7 +835,7 @@ export const Card = ({
                                             isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                         }`}
                                     >
-                                        <svg className="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg className="w-4 h-4 shrink-0 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                                         </svg>
                                         <span>Move to Collection</span>
@@ -854,7 +854,15 @@ export const Card = ({
                                             isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                         }`}
                                     >
-                                        <span className="w-3.5 text-center text-[11px]">⏰</span>
+                                        <img
+                                            width="16"
+                                            height="16"
+                                            src="https://img.icons8.com/sf-black-filled/64/clock.png"
+                                            alt="clock"
+                                            className={`w-4 h-4 object-contain shrink-0 ${
+                                                isDark ? "invert opacity-90" : "opacity-80"
+                                            }`}
+                                        />
                                         <span>{reminder ? "Edit reminder" : "Remind me"}</span>
                                     </button>
                                 )}
@@ -871,7 +879,15 @@ export const Card = ({
                                             isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                         }`}
                                     >
-                                        <span className="w-3.5 text-center text-[11px]">✨</span>
+                                        <img
+                                            width="16"
+                                            height="16"
+                                            src="https://img.icons8.com/material-outlined/24/bard--v1.png"
+                                            alt="ai"
+                                            className={`w-4 h-4 object-contain shrink-0 ${
+                                                isDark ? "invert opacity-90" : "opacity-80"
+                                            }`}
+                                        />
                                         <span>Ask AI about this</span>
                                     </button>
                                 )}
@@ -887,7 +903,9 @@ export const Card = ({
                                         isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                     }`}
                                 >
-                                    <ShareIcon size="md" />
+                                    <span className="w-4 h-4 shrink-0 flex items-center justify-center text-gray-400">
+                                        <ShareIcon size="md" />
+                                    </span>
                                     <span>Copy Link</span>
                                 </button>
 
@@ -901,7 +919,7 @@ export const Card = ({
                                         isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                     }`}
                                 >
-                                    <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <svg className="w-4 h-4 shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                                     </svg>
                                     <span>Open in new tab</span>
@@ -918,7 +936,7 @@ export const Card = ({
                                         isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                     }`}
                                 >
-                                    <svg className="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <svg className="w-4 h-4 shrink-0 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
                                     </svg>
                                     <span>Select for bulk delete</span>
@@ -936,7 +954,9 @@ export const Card = ({
                                         }}
                                         className="w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left transition-colors flex items-center gap-2 text-red-400 hover:bg-red-500/15 cursor-pointer"
                                     >
-                                        <Delete size="md" />
+                                        <span className="w-4 h-4 shrink-0 flex items-center justify-center">
+                                            <Delete size="md" />
+                                        </span>
                                         <span>Delete Memory</span>
                                     </button>
                                 )}
@@ -1361,9 +1381,18 @@ export const Card = ({
                             <button
                                 type="button"
                                 onClick={(e) => { e.stopPropagation(); setIsReminderOpen(true); }}
-                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 cursor-pointer"
+                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 cursor-pointer inline-flex items-center gap-1"
                             >
-                                ⏰ {reminderLabel(reminder.remindAt)}
+                                <img
+                                    width="12"
+                                    height="12"
+                                    src="https://img.icons8.com/sf-black-filled/64/clock.png"
+                                    alt="clock"
+                                    className={`w-3 h-3 object-contain ${
+                                        isDark ? "invert opacity-85" : "opacity-75"
+                                    }`}
+                                />
+                                <span>{reminderLabel(reminder.remindAt)}</span>
                             </button>
                         ) : <span />}
                         {savedDate && <span className="text-[10px] text-gray-400">{savedDate}</span>}
