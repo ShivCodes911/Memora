@@ -1,15 +1,22 @@
-import {pipeline} from "@huggingface/transformers";
 import type {FeatureExtractionPipeline} from "@huggingface/transformers";
 
 let extractorPromise:Promise<FeatureExtractionPipeline>|null=null;
 
+// on by default (localhost); set ENABLE_EMBEDDINGS=false on Render to never load the ML model
+export function embeddingsEnabled():boolean{
+    return process.env.ENABLE_EMBEDDINGS!=="false";
+};
+
 // load the model once and reuse across requests
 async function getExtractor():Promise<FeatureExtractionPipeline>{
     if(!extractorPromise){
-        extractorPromise=pipeline("feature-extraction","Xenova/all-MiniLM-L6-v2").catch((error:unknown)=>{
-            extractorPromise=null;
-            throw error;
-        });
+        // imported here, not at the top: with embeddings off the ML runtime (~170 MB) is never loaded
+        extractorPromise=import("@huggingface/transformers")
+            .then(({pipeline})=>pipeline("feature-extraction","Xenova/all-MiniLM-L6-v2"))
+            .catch((error:unknown)=>{
+                extractorPromise=null;
+                throw error;
+            });
     };
     return extractorPromise;
 };
@@ -21,6 +28,11 @@ export function buildEmbeddingText(title:string,description?:string):string{
 };
 
 export async function generateEmbedding(input:unknown):Promise<number[]>{
+    // switched off: same result as "no embedding", every caller already handles []
+    if(!embeddingsEnabled()){
+        return [];
+    };
+
     if(typeof input!=="string" || !input.trim()){
         return [];
     };
