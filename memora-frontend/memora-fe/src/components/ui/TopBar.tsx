@@ -368,7 +368,7 @@ export function TopBar({
               <img
                 width="24"
                 height="24"
-                src="https://img.icons8.com/parakeet-partial-filled/48/calendar--v2.png"
+                src="https://img.icons8.com/fluency-systems-regular/48/calendar--v1.png"
                 alt="calendar"
                 className={`w-4 h-4 object-contain transition-opacity ${
                   isDark ? "invert opacity-85 group-hover:opacity-100" : "opacity-75 group-hover:opacity-100"

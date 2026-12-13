@@ -18,7 +18,7 @@ const userSchema = new mongoose.Schema <userSchemaBody>({
     // stops a second nudge in the same week
     lastInactivityNotifiedAt:{type:Date,default:null},
     calendarIcsUrl:{type:String,default:"",select:false},
-    syncFestivals:{type:Boolean,default:false},
+    syncFestivals:{type:Boolean,default:true},
     lastCalendarSyncAt:{type:Date}
 });
 

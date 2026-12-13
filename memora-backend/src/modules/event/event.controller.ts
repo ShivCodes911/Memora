@@ -15,7 +15,7 @@ import { safeFetch, isPublicUrl } from "../../utils/safeUrl.util.js";
 
 const CATEGORY_KEYWORDS:Record<string,string[]>={
     birthday:["birthday","cake","gift","present","decor","decoration","party","surprise","bake","recipe"],
-    festival:["festival","celebration","sweets","mithai","recipe","decor","lights","outfit","ethnic","gift","wishes","party"],
+    festival:["festival","celebration","sweets","mithai","recipe","cake","bake","xmas","decor","decorations","lights","outfit","ethnic","gift","wishes","party"],
     exam:["exam","test","viva","quiz","notes","syllabus","pyq","revision","lecture","pdf","tutorial","dbms","os","algo"],
     travel:["travel","trip","hotel","flight","itinerary","packing","visa","guide","vacation"],
     work:["interview","resume","project","meeting","deadline","slides","presentation","dsa","system design"],
@@ -33,16 +33,26 @@ function hasConflictingOccasion(eventText:string,itemText:string):boolean{
     return !itemMatches.some((occasion)=>evtMatches.has(occasion));
 };
 
+const GENERIC_EVENT_WORDS=new Set(["eve","day","days","happy","the","and","for","with","holiday","festival"]);
+
+function hasWholeTerm(haystack:string,words:Set<string>,term:string):boolean{
+    if(term.includes(" ")){
+        return new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\b`,"i").test(haystack);
+    };
+    return words.has(term);
+};
+
 function computeKeywordBonus(eventTitle:string,eventCategory:string,itemText:string):{bonus:number;titleHits:number}{
     const haystack=itemText.toLowerCase();
+    const haystackWords=new Set(haystack.split(/[^a-z0-9]+/).filter(Boolean));
     const titleWords=eventTitle
         .toLowerCase()
         .split(/[^a-z0-9]+/)
-        .filter((w)=>w.length>=3);
+        .filter((w)=>w.length>=3 && !GENERIC_EVENT_WORDS.has(w));
 
     let titleHits=0;
     for(const word of new Set(titleWords)){
-        if(haystack.includes(word)){
+        if(hasWholeTerm(haystack,haystackWords,word)){
             titleHits++;
         };
     };
@@ -50,7 +60,7 @@ function computeKeywordBonus(eventTitle:string,eventCategory:string,itemText:str
     const categoryWords=CATEGORY_KEYWORDS[eventCategory] ?? [];
     let categoryHits=0;
     for(const term of new Set(categoryWords)){
-        if(!titleWords.includes(term) && haystack.includes(term)){
+        if(!titleWords.includes(term) && hasWholeTerm(haystack,haystackWords,term)){
             categoryHits++;
         };
     };
@@ -267,11 +277,15 @@ export const getUpcomingRecommendations=async(req:Request,res:Response)=>{
                     continue;
                 };
 
-                const semantic=cosineSimilarity(eventVec,item.embedding ?? []);
+                const itemEmbedding=item.embedding ?? [];
+                const hasVectors=eventVec.length>0 && itemEmbedding.length>0;
+                const semantic=hasVectors ? cosineSimilarity(eventVec,itemEmbedding) : 0;
                 const {bonus,titleHits}=computeKeywordBonus(evt.title,evt.category,itemText);
                 const totalScore=semantic+bonus;
 
-                const isStrongMatch=titleHits>0 ? totalScore>=0.35 : totalScore>=0.45;
+                const isStrongMatch=hasVectors
+                    ? (titleHits>0 ? totalScore>=0.35 : bonus>0 ? totalScore>=0.45 : totalScore>=0.50)
+                    : (titleHits>0 ? bonus>=0.14 : bonus>=0.18);
                 if(isStrongMatch){
                     scored.push({
                         _id:item._id,
@@ -430,19 +444,15 @@ async function runUserCalendarSync(
         await eventModel.deleteMany({userId,source:"personal_ics"});
     };
 
-    if(user.syncFestivals){
-        try {
-            festivalCount=await syncFeedIntoEvents(userId,INDIA_FESTIVAL_ICS_URL,"festival_ics",true);
-        } catch (err) {
-            if(!strict && isNetworkUnavailable(err)){
-                offline=true;
-                console.warn("Festival calendar feed unreachable (keeping cached events):",extractErrorCode(err) || "offline");
-            }else{
-                throw err;
-            };
+    try {
+        festivalCount=await syncFeedIntoEvents(userId,INDIA_FESTIVAL_ICS_URL,"festival_ics",true);
+    } catch (err) {
+        if(!strict && isNetworkUnavailable(err)){
+            offline=true;
+            console.warn("Festival calendar feed unreachable (keeping cached events):",extractErrorCode(err) || "offline");
+        }else{
+            throw err;
         };
-    }else{
-        await eventModel.deleteMany({userId,source:"festival_ics"});
     };
 
     if(!offline){
@@ -472,7 +482,7 @@ export const getCalendarSyncSettings=async(req:Request,res:Response)=>{
 
         return res.status(200).json({
             hasPersonalUrl:Boolean(user.calendarIcsUrl),
-            syncFestivals:Boolean(user.syncFestivals),
+            syncFestivals:true,
             lastCalendarSyncAt:user.lastCalendarSyncAt ?? null
         });
     } catch (error) {
@@ -523,7 +533,7 @@ export const updateCalendarSyncSettings=async(req:Request,res:Response)=>{
             ...syncResult,
             settings:{
                 hasPersonalUrl:Boolean(updatedUser?.calendarIcsUrl),
-                syncFestivals:Boolean(updatedUser?.syncFestivals),
+                syncFestivals:true,
                 lastCalendarSyncAt:updatedUser?.lastCalendarSyncAt ?? null
             }
         });
