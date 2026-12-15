@@ -91,12 +91,10 @@ function getCreatedAt(id: string, createdAt?: string): string | null {
     return Number.isNaN(seconds) ? null : new Date(seconds * 1000).toISOString();
 }
 
-// show a real date only for content 7+ days old, nothing for recent content
-function formatDateIfOld(dateStr: string): string | null {
+// format the saved date for every card
+function formatSavedDate(dateStr: string): string | null {
     const then = new Date(dateStr).getTime();
     if (Number.isNaN(then)) return null;
-    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-    if (Date.now() - then < sevenDaysMs) return null;
     return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(then);
 }
 
@@ -163,6 +161,7 @@ export const Card = ({
     const [isSavingDesc, setIsSavingDesc] = useState(false);
     const [isNoteExpanded, setIsNoteExpanded] = useState(false);
     const [thumbError, setThumbError] = useState(false);
+    const [ytThumbVariant, setYtThumbVariant] = useState<"maxres" | "mq">("maxres");
     const [playerOpen, setPlayerOpen] = useState(false);
     const [isFloatingPreviewActive, setIsFloatingPreviewActive] = useState(false);
     const floatingPopupRef = useRef<Window | null>(null);
@@ -175,6 +174,11 @@ export const Card = ({
         setIsNoteExpanded(false);
         setIsEditingDesc(false);
     }, [description]);
+
+    useEffect(() => {
+        setThumbError(false);
+        setYtThumbVariant("maxres");
+    }, [link]);
 
     useEffect(() => {
         setCurrentCollectionId(collectionId);
@@ -424,9 +428,11 @@ export const Card = ({
         }
     }, [metadata?.domain, normalizedLink, isSharedBrain, effectiveType]);
     const ytVideoId = getYouTubeVideoId(link);
-    const ytThumbnailUrl = ytVideoId ? `https://img.youtube.com/vi/${ytVideoId}/hqdefault.jpg` : null;
+    const ytThumbnailUrl = ytVideoId
+        ? `https://img.youtube.com/vi/${ytVideoId}/${ytThumbVariant === "maxres" ? "maxresdefault" : "mqdefault"}.jpg`
+        : null;
     const createdAtValue = getCreatedAt(_id, createdAt);
-    const oldDate = createdAtValue ? formatDateIfOld(createdAtValue) : null;
+    const savedDate = createdAtValue ? formatSavedDate(createdAtValue) : null;
 
 
 
@@ -497,7 +503,7 @@ export const Card = ({
                         onClick={(e) => {
                             e.stopPropagation();
                             setIsNoteExpanded(true);
-                            setIsEditingDesc(false);
+                            setIsEditingDesc(true);
                         }}
                         className={`group/desc flex-1 min-w-0 h-9 rounded-xl border transition-all duration-200 cursor-pointer px-2.5 flex items-center gap-2 shadow-xs ${
                             isDark
@@ -655,7 +661,7 @@ export const Card = ({
 
     return (
         <>
-            <div className={`rounded-2xl border p-3.5 shadow-sm transition-[shadow,transform] duration-300 ease-out flex flex-col w-full group relative overflow-hidden h-[360px] ${isPanelOpen ? "" : "hover:shadow-xl hover:-translate-y-1"
+            <div className={`rounded-2xl border p-3.5 shadow-sm transition-[shadow,transform] duration-300 ease-out flex flex-col w-full group relative overflow-hidden h-[316px] ${isPanelOpen ? "" : "hover:shadow-xl hover:-translate-y-1"
                 } ${isDark
                     ? "bg-[#1e1d1b] border-white/10 text-gray-100 hover:border-purple-500/40 shadow-black/40"
                     : "bg-white border-gray-200/80 text-gray-800"
@@ -708,7 +714,7 @@ export const Card = ({
                                     height="16"
                                     src="https://img.icons8.com/ios/50/twitterx--v2.png"
                                     alt="twitter"
-                                    className={`w-3.5 h-3.5 object-contain ${isDark ? "invert" : ""}`}
+                                    className={`w-4 h-4 object-contain ${isDark ? "invert" : ""}`}
                                 />
                             )}
                             {effectiveType === "pdf" && (
@@ -727,7 +733,7 @@ export const Card = ({
                                 <img
                                     src={socialIconUrl}
                                     alt={effectiveType}
-                                    className={`w-3.5 h-3.5 object-contain ${isDark ? "invert" : ""}`}
+                                    className={`w-4 h-4 object-contain ${isDark ? "invert" : ""}`}
                                 />
                             )}
                             {isSharedBrain && (
@@ -737,9 +743,9 @@ export const Card = ({
                             )}
                             {isArticle && (
                                 metadata?.favicon ? (
-                                    <img src={metadata.favicon} alt="" className="w-3.5 h-3.5 rounded-xs" />
+                                    <img src={metadata.favicon} alt="" className="w-4 h-4 object-contain rounded-xs" />
                                 ) : (
-                                    <svg className={`w-3.5 h-3.5 ${isDark ? "text-purple-400" : "text-purple-600"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <svg className={`w-4 h-4 ${isDark ? "text-purple-400" : "text-purple-600"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
                                     </svg>
                                 )
@@ -829,7 +835,7 @@ export const Card = ({
                                             isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                         }`}
                                     >
-                                        <svg className="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg className="w-4 h-4 shrink-0 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                                         </svg>
                                         <span>Move to Collection</span>
@@ -848,7 +854,15 @@ export const Card = ({
                                             isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                         }`}
                                     >
-                                        <span className="w-3.5 text-center text-[11px]">⏰</span>
+                                        <img
+                                            width="16"
+                                            height="16"
+                                            src="https://img.icons8.com/sf-black-filled/64/clock.png"
+                                            alt="clock"
+                                            className={`w-4 h-4 object-contain shrink-0 ${
+                                                isDark ? "invert opacity-90" : "opacity-80"
+                                            }`}
+                                        />
                                         <span>{reminder ? "Edit reminder" : "Remind me"}</span>
                                     </button>
                                 )}
@@ -865,7 +879,15 @@ export const Card = ({
                                             isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                         }`}
                                     >
-                                        <span className="w-3.5 text-center text-[11px]">✨</span>
+                                        <img
+                                            width="16"
+                                            height="16"
+                                            src="https://img.icons8.com/material-outlined/24/bard--v1.png"
+                                            alt="ai"
+                                            className={`w-4 h-4 object-contain shrink-0 ${
+                                                isDark ? "invert opacity-90" : "opacity-80"
+                                            }`}
+                                        />
                                         <span>Ask AI about this</span>
                                     </button>
                                 )}
@@ -881,7 +903,9 @@ export const Card = ({
                                         isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                     }`}
                                 >
-                                    <ShareIcon size="md" />
+                                    <span className="w-4 h-4 shrink-0 flex items-center justify-center text-gray-400">
+                                        <ShareIcon size="md" />
+                                    </span>
                                     <span>Copy Link</span>
                                 </button>
 
@@ -895,7 +919,7 @@ export const Card = ({
                                         isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                     }`}
                                 >
-                                    <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <svg className="w-4 h-4 shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                                     </svg>
                                     <span>Open in new tab</span>
@@ -912,7 +936,7 @@ export const Card = ({
                                         isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
                                     }`}
                                 >
-                                    <svg className="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <svg className="w-4 h-4 shrink-0 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
                                     </svg>
                                     <span>Select for bulk delete</span>
@@ -930,7 +954,9 @@ export const Card = ({
                                         }}
                                         className="w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left transition-colors flex items-center gap-2 text-red-400 hover:bg-red-500/15 cursor-pointer"
                                     >
-                                        <Delete size="md" />
+                                        <span className="w-4 h-4 shrink-0 flex items-center justify-center">
+                                            <Delete size="md" />
+                                        </span>
                                         <span>Delete Memory</span>
                                     </button>
                                 )}
@@ -1052,18 +1078,7 @@ export const Card = ({
                     {(effectiveType === "youtube" || effectiveType === "video") && (
                         <div className="flex flex-col gap-2 w-full flex-1 min-h-0 justify-between">
                             <div className="flex flex-col gap-2 min-h-0 flex-1">
-                                {/* 1. Inline YouTube player (16:9) or Video Thumbnail / Preview */}
-                                {effectiveType === "youtube" && playerOpen ? (
-                                <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-white/10 shadow-md shrink-0">
-                                    <iframe
-                                        src={ytVideoId ? `https://www.youtube.com/embed/${ytVideoId}?autoplay=1` : getYouTubeEmbedUrl(link)}
-                                        title={title}
-                                        className="absolute inset-0 w-full h-full border-0"
-                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                        allowFullScreen
-                                    />
-                                </div>
-                                ) : (
+                                {/* 1. Video / YouTube Thumbnail (click to open big preview modal) */}
                                 <div
                                     onClick={() => setPlayerOpen(true)}
                                     className="relative w-full flex-1 min-h-[84px] rounded-2xl overflow-hidden bg-black/80 border border-white/10 group/thumb cursor-pointer shadow-md transition-all duration-300"
@@ -1073,7 +1088,18 @@ export const Card = ({
                                             src={ytThumbnailUrl}
                                             alt={title}
                                             className="w-full h-full object-cover transition-transform duration-300 group-hover/thumb:scale-105"
-                                            onError={() => setThumbError(true)}
+                                            onLoad={(e) => {
+                                                if (ytThumbVariant === "maxres" && e.currentTarget.naturalWidth <= 120) {
+                                                    setYtThumbVariant("mq");
+                                                }
+                                            }}
+                                            onError={() => {
+                                                if (ytThumbVariant === "maxres") {
+                                                    setYtThumbVariant("mq");
+                                                } else {
+                                                    setThumbError(true);
+                                                }
+                                            }}
                                         />
                                     ) : effectiveType === "video" ? (
                                         <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-emerald-950/40 via-[#18181b] to-black gap-1.5 p-2.5">
@@ -1115,53 +1141,21 @@ export const Card = ({
                                         </span>
                                     )}
                                 </div>
-                                )}
 
-                                {/* 2. Video Title: 2-line clamp for full context without mid-word cutoffs */}
+                                {/* 2. Video Title: 2-line clamp, click to play */}
                                 <h4
-                                    className={`text-[13px] font-semibold line-clamp-2 shrink-0 tracking-tight leading-snug ${
+                                    onClick={() => setPlayerOpen(true)}
+                                    className={`text-[13px] font-semibold line-clamp-2 shrink-0 tracking-tight leading-snug cursor-pointer ${
                                         isDark ? "text-gray-100" : "text-gray-900"
                                     }`}
                                     title={title}
                                 >
                                     {title}
                                 </h4>
-
-                                {/* 3. Action Buttons Row: Consistent h-7.5 height, Red Watch + Ghost Open */}
-                                <div className="flex items-center gap-2 shrink-0">
-                                    <button
-                                        type="button"
-                                        onClick={() => setPlayerOpen(true)}
-                                        className="flex-1 h-7.5 px-3 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white text-xs font-semibold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                                    >
-                                        <span className="text-[10px]">▶</span>
-                                        <span>Watch Video</span>
-                                    </button>
-                                    <a
-                                        href={link}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className={`h-7.5 px-3 rounded-xl active:scale-95 text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer border ${
-                                            isDark
-                                                ? "bg-white/[0.04] hover:bg-white/10 text-gray-300 hover:text-white border-white/10"
-                                                : "bg-transparent hover:bg-gray-100 text-gray-600 hover:text-gray-900 border-gray-200"
-                                        }`}
-                                        title="Open Original Link"
-                                    >
-                                        <span>Open</span>
-                                        <img
-                                            width="24"
-                                            height="24"
-                                            src="https://img.icons8.com/material-outlined/24/external-link.png"
-                                            alt="external-link"
-                                            className={`w-3.5 h-3.5 object-contain ${isDark ? "invert opacity-75" : "opacity-60"}`}
-                                        />
-                                    </a>
-                                </div>
                             </div>
 
-                            {/* 4. Read-only note or placeholder */}
-                            {renderReadOnlyNote()}
+                            {/* 3. Bottom row: Notes + Open */}
+                            {renderReadOnlyNote(normalizedLink)}
                         </div>
                     )}
 
@@ -1210,171 +1204,117 @@ export const Card = ({
                     )}
 
                     {isSocialPost && (
-                        <div className="flex flex-col gap-2 w-full flex-1 min-h-0 justify-between">
-                            {/* Post preview image from link metadata, falls back to the platform icon */}
-                            <a
-                                href={normalizedLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={`flex-1 min-h-0 rounded-xl border overflow-hidden flex items-center justify-center group/social-thumb ${isDark ? "bg-black/40 border-white/10" : "bg-gray-100 border-gray-200"
+                        <div className="flex flex-col gap-2 h-full w-full flex-1 min-h-0 justify-between">
+                            <div className="flex flex-col gap-2 min-h-0 flex-1">
+                                <div
+                                    onClick={(e) => openFloatingBrowser(normalizedLink, e)}
+                                    className={`w-full flex-1 min-h-[95px] rounded-2xl border overflow-hidden flex items-center justify-center cursor-pointer group/social-thumb transition-colors ${
+                                        isDark ? "bg-black/40 border-white/10 hover:border-purple-500/40" : "bg-gray-100 border-gray-200 hover:border-purple-300"
                                     }`}
-                                title={title}
-                            >
-                                {metadata?.image && !imgError ? (
-                                    <img
-                                        src={metadata.image}
-                                        alt={title}
-                                        referrerPolicy="no-referrer"
-                                        className="w-full h-full object-cover transition-transform duration-300 group-hover/social-thumb:scale-105"
-                                        onError={() => setImgError(true)}
-                                    />
-                                ) : (
-                                    <div className="flex flex-col items-center justify-center gap-2 p-3">
+                                    title="Click to preview post"
+                                >
+                                    {metadata?.image && !imgError ? (
                                         <img
-                                            src={socialIconUrl}
-                                            alt=""
-                                            className={`w-8 h-8 object-contain ${isDark ? "invert opacity-80" : "opacity-70"}`}
+                                            src={metadata.image}
+                                            alt={title}
+                                            referrerPolicy="no-referrer"
+                                            className="w-full h-full object-cover transition-transform duration-300 group-hover/social-thumb:scale-105"
+                                            onError={() => setImgError(true)}
                                         />
-                                        <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? "text-gray-400" : "text-gray-500"}`}>
-                                            {effectiveType === "reddit" ? "Reddit Post" : "Instagram Post"}
-                                        </span>
-                                    </div>
-                                )}
-                            </a>
+                                    ) : (
+                                        <div className="flex flex-col items-center justify-center gap-2 p-3">
+                                            <img
+                                                src={socialIconUrl}
+                                                alt=""
+                                                className={`w-8 h-8 object-contain ${isDark ? "invert opacity-80" : "opacity-70"}`}
+                                            />
+                                            <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? "text-gray-400" : "text-gray-500"}`}>
+                                                {effectiveType === "reddit" ? "Reddit Post" : "Instagram Post"}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
 
-                            {/* Post Title */}
-                            <h4 className={`text-xs font-bold truncate shrink-0 tracking-tight ${isDark ? "text-gray-100" : "text-gray-800"}`} title={title}>
-                                {title}
-                            </h4>
-
-                            {/* Action Buttons Row matching the Twitter card */}
-                            <div className="flex items-center gap-2 shrink-0">
-                                <a
-                                    href={normalizedLink}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={`flex-1 py-1 px-2.5 rounded-lg active:scale-95 text-white text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer ${effectiveType === "reddit" ? "bg-orange-600 hover:bg-orange-700" : "bg-pink-600 hover:bg-pink-700"
-                                        }`}
+                                <h4
+                                    onClick={(e) => openFloatingBrowser(normalizedLink, e)}
+                                    className={`text-[13px] font-semibold line-clamp-2 shrink-0 tracking-tight leading-snug cursor-pointer ${
+                                        isDark ? "text-gray-100" : "text-gray-900"
+                                    }`}
+                                    title={title}
                                 >
-                                    <img
-                                        src={socialIconUrl}
-                                        alt=""
-                                        className="w-3.5 h-3.5 object-contain invert brightness-125"
-                                    />
-                                    <span>{effectiveType === "reddit" ? "View on Reddit" : "View on Instagram"}</span>
-                                </a>
-                                <a
-                                    href={normalizedLink}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={`py-1 px-2.5 rounded-lg active:scale-95 text-[11px] font-semibold transition-all flex items-center gap-1 cursor-pointer border ${isDark ? "bg-white/10 hover:bg-white/20 text-gray-200 border-transparent" : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200 shadow-xs"
-                                        }`}
-                                    title="Open Original Link"
-                                >
-                                    <span>Open</span>
-                                    <img
-                                        width="24"
-                                        height="24"
-                                        src="https://img.icons8.com/material-outlined/24/external-link.png"
-                                        alt="external-link"
-                                        className={`w-3.5 h-3.5 object-contain ${isDark ? "invert opacity-85" : "opacity-75"}`}
-                                    />
-                                </a>
+                                    {title}
+                                </h4>
                             </div>
 
-                            {/* Read-only note or placeholder */}
-                            {renderReadOnlyNote()}
+                            {renderReadOnlyNote(normalizedLink)}
                         </div>
                     )}
 
                     {effectiveType === "pdf" && (
                         <div className="flex flex-col gap-2 h-full w-full flex-1 min-h-0 justify-between">
-                            <div className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden transition-colors ${isDark
-                                    ? "bg-red-950/10 border-red-500/20 text-gray-200 hover:border-red-500/40"
-                                    : "bg-gray-50/90 border-gray-200/90 text-gray-600 hover:border-red-300"
-                                }`}>
-                                {/* PDF Smart Thumbnail */}
-                                <div
-                                    onClick={() => setReaderOpen(true)}
-                                    className={`w-full flex-1 ${compact ? "min-h-0" : "min-h-[95px]"} overflow-hidden relative flex flex-col items-center justify-center gap-2 cursor-pointer group/pdf-thumb ${isDark
-                                            ? 'bg-gradient-to-br from-red-950/40 via-[#18181b] to-black'
-                                            : 'bg-gray-100/80 p-2'
-                                        }`}
-                                    title="Click to read PDF document"
-                                >
-                                    {(() => {
-                                        const gdMatch = link.match(/(?:\/file\/d\/|[?&]id=)([a-zA-Z0-9_-]+)/);
-                                        const pdfImageUrl = gdMatch ? `https://drive.google.com/thumbnail?id=${gdMatch[1]}&sz=w800` : metadata?.image;
+                            <div className="flex flex-col gap-2 min-h-0 flex-1">
+                                <div className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden transition-colors ${isDark
+                                        ? "bg-red-950/10 border-red-500/20 text-gray-200 hover:border-red-500/40"
+                                        : "bg-gray-50/90 border-gray-200/90 text-gray-600 hover:border-red-300"
+                                    }`}>
+                                    {/* PDF Smart Thumbnail */}
+                                    <div
+                                        onClick={() => setReaderOpen(true)}
+                                        className={`w-full flex-1 ${compact ? "min-h-0" : "min-h-[95px]"} overflow-hidden relative flex flex-col items-center justify-center gap-2 cursor-pointer group/pdf-thumb ${isDark
+                                                ? 'bg-gradient-to-br from-red-950/40 via-[#18181b] to-black'
+                                                : 'bg-gray-100/80 p-2'
+                                            }`}
+                                        title="Click to read PDF document"
+                                    >
+                                        {(() => {
+                                            const gdMatch = link.match(/(?:\/file\/d\/|[?&]id=)([a-zA-Z0-9_-]+)/);
+                                            const pdfImageUrl = gdMatch ? `https://drive.google.com/thumbnail?id=${gdMatch[1]}&sz=w800` : metadata?.image;
 
-                                        if (pdfImageUrl && !imgError) {
+                                            if (pdfImageUrl && !imgError) {
+                                                return (
+                                                    <img
+                                                        src={pdfImageUrl}
+                                                        alt={title}
+                                                        referrerPolicy="no-referrer"
+                                                        className={`w-full h-full object-cover object-top origin-top transition-transform duration-300 group-hover/pdf-thumb:scale-105 ${
+                                                            isDark ? "" : "rounded-xl ring-1 ring-black/5 bg-white shadow-xs"
+                                                        }`}
+                                                        onError={() => setImgError(true)}
+                                                    />
+                                                );
+                                            }
                                             return (
-                                                <img
-                                                    src={pdfImageUrl}
-                                                    alt={title}
-                                                    referrerPolicy="no-referrer"
-                                                    className={`w-full h-full object-cover object-top origin-top transition-transform duration-300 group-hover/pdf-thumb:scale-105 ${
-                                                        isDark ? "" : "rounded-xl ring-1 ring-black/5 bg-white shadow-xs"
-                                                    }`}
-                                                    onError={() => setImgError(true)}
-                                                />
+                                                <>
+                                                    {/* compact (2×2) cards get a smaller icon and no label so the preview fits */}
+                                                    <div className={`${compact ? "p-1.5" : "p-2.5"} rounded-2xl shadow-sm ${isDark ? 'bg-red-500/10 text-red-500 border border-red-500/20 shadow-red-900/20'
+                                                            : 'bg-red-100 text-red-600 border border-red-200 shadow-red-200/50'
+                                                        }`}>
+                                                        <PdfIcon className={compact ? "w-5 h-5" : "w-7 h-7"} />
+                                                    </div>
+                                                    {!compact && (
+                                                        <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? "text-red-400/80" : "text-red-600/80"}`}>
+                                                            PDF Document
+                                                        </span>
+                                                    )}
+                                                </>
                                             );
-                                        }
-                                        return (
-                                            <>
-                                                {/* compact (2×2) cards get a smaller icon and no label so the preview fits */}
-                                                <div className={`${compact ? "p-1.5" : "p-2.5"} rounded-2xl shadow-sm ${isDark ? 'bg-red-500/10 text-red-500 border border-red-500/20 shadow-red-900/20'
-                                                        : 'bg-red-100 text-red-600 border border-red-200 shadow-red-200/50'
-                                                    }`}>
-                                                    <PdfIcon className={compact ? "w-5 h-5" : "w-7 h-7"} />
-                                                </div>
-                                                {!compact && (
-                                                    <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? "text-red-400/80" : "text-red-600/80"}`}>
-                                                        PDF Document
-                                                    </span>
-                                                )}
-                                            </>
-                                        );
-                                    })()}
-                                </div>
-
-                                {/* Action Buttons */}
-                                <div className={`p-1.5 shrink-0 border-t ${isDark ? "border-white/5" : "border-gray-200/70 bg-white/90"}`}>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => setReaderOpen(true)}
-                                            className="flex-1 py-1 px-2.5 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                                        >
-                                            <img
-                                                width="64"
-                                                height="64"
-                                                src="https://img.icons8.com/glyph-neue/64/read.png"
-                                                alt="read"
-                                                className="w-4.5 h-4.5 object-contain invert brightness-125"
-                                            />
-                                            <span>Read</span>
-                                        </button>
-                                        <a
-                                            href={link}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className={`py-1 px-2.5 rounded-xl active:scale-95 text-[11px] font-semibold transition-all flex items-center gap-1 cursor-pointer border ${isDark ? "bg-white/10 hover:bg-white/20 text-gray-200 border-transparent" : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200 shadow-xs"
-                                                }`}
-                                            title="Open Original Link"
-                                        >
-                                            <span>Open</span>
-                                            <img
-                                                width="24"
-                                                height="24"
-                                                src="https://img.icons8.com/material-outlined/24/external-link.png"
-                                                alt="external-link"
-                                                className={`w-3.5 h-3.5 object-contain ${isDark ? "invert opacity-85" : "opacity-75"}`}
-                                            />
-                                        </a>
+                                        })()}
                                     </div>
                                 </div>
+
+                                {!compact && (
+                                    <h4
+                                        onClick={() => setReaderOpen(true)}
+                                        className={`text-[13px] font-semibold line-clamp-2 shrink-0 tracking-tight leading-snug cursor-pointer ${
+                                            isDark ? "text-gray-100" : "text-gray-900"
+                                        }`}
+                                        title={title}
+                                    >
+                                        {title}
+                                    </h4>
+                                )}
                             </div>
-                            {renderReadOnlyNote()}
+                            {renderReadOnlyNote(normalizedLink)}
                         </div>
                     )}
 
@@ -1434,19 +1374,28 @@ export const Card = ({
                     )}
                 </div>
 
-                {/* Reminder badge + relative saved time */}
-                {(oldDate || reminder) && (
+                {/* Reminder badge + saved date */}
+                {(savedDate || reminder) && (
                     <div className="pt-1.5 shrink-0 flex items-center justify-between gap-2">
                         {reminder ? (
                             <button
                                 type="button"
                                 onClick={(e) => { e.stopPropagation(); setIsReminderOpen(true); }}
-                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 cursor-pointer"
+                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 cursor-pointer inline-flex items-center gap-1"
                             >
-                                ⏰ {reminderLabel(reminder.remindAt)}
+                                <img
+                                    width="12"
+                                    height="12"
+                                    src="https://img.icons8.com/sf-black-filled/64/clock.png"
+                                    alt="clock"
+                                    className={`w-3 h-3 object-contain ${
+                                        isDark ? "invert opacity-85" : "opacity-75"
+                                    }`}
+                                />
+                                <span>{reminderLabel(reminder.remindAt)}</span>
                             </button>
                         ) : <span />}
-                        {oldDate && <span className="text-[10px] text-gray-400">{oldDate}</span>}
+                        {savedDate && <span className="text-[10px] text-gray-400">{savedDate}</span>}
                     </div>
                 )}
 
@@ -1517,30 +1466,40 @@ export const Card = ({
             )}
 
             {/* Video Player Modal Overlay (YouTube & Native Video) */}
-            {playerOpen && effectiveType === "video" && typeof document !== "undefined" && createPortal(
+            {playerOpen && (effectiveType === "youtube" || effectiveType === "video") && typeof document !== "undefined" && createPortal(
                 <div
                     onClick={() => setPlayerOpen(false)}
-                    className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-2xl flex flex-col items-center justify-center p-4 sm:p-8 animate-in fade-in duration-200"
-                    style={{ backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)' }}
+                    className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-2xl flex items-center justify-center p-4 sm:p-8 animate-in fade-in duration-200"
+                    style={{ backdropFilter: "blur(24px)", WebkitBackdropFilter: "blur(24px)" }}
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-4xl flex flex-col items-center"
+                        className="w-full max-w-3xl flex flex-col gap-3"
                     >
-                        <div className="w-full flex justify-end mb-4">
+                        <div className="flex items-center justify-between gap-4 text-white">
+                            <div className="min-w-0">
+                                <h3 className="text-sm sm:text-base font-semibold truncate">{title}</h3>
+                                <span className="text-xs text-zinc-400 block truncate">{cleanDomain}</span>
+                            </div>
                             <button
                                 type="button"
                                 onClick={() => setPlayerOpen(false)}
-                                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-bold border border-white/20 transition-all cursor-pointer flex items-center gap-2 shadow-md"
+                                aria-label="Close video preview"
+                                title="Close (Esc)"
+                                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white border border-white/15 transition-colors cursor-pointer flex items-center justify-center text-sm font-semibold shrink-0"
                             >
-                                <span>Close Video</span>
-                                <span className="text-lg leading-none">✕</span>
+                                ✕
                             </button>
                         </div>
-                        <div className="relative w-full aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl border border-white/10 flex flex-col shrink-0">
-                            {type === "youtube" ? (
+
+                        <div className="relative w-full aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl border border-white/10">
+                            {effectiveType === "youtube" ? (
                                 <iframe
-                                    src={`${getYouTubeEmbedUrl(link)}?autoplay=1`}
+                                    src={
+                                        ytVideoId
+                                            ? `https://www.youtube.com/embed/${ytVideoId}?autoplay=1&rel=0`
+                                            : `${getYouTubeEmbedUrl(link)}?autoplay=1&rel=0`
+                                    }
                                     title={title}
                                     className="w-full h-full border-0"
                                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -1552,7 +1511,6 @@ export const Card = ({
                                     controls
                                     autoPlay
                                     className="w-full h-full outline-none"
-                                    controlsList="nodownload"
                                 >
                                     Your browser does not support the video tag.
                                 </video>

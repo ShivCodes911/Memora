@@ -24,6 +24,10 @@ export const importDriveFolderSchema=z.object({
     url:z.string({error:"Google Drive folder URL is required"})
         .trim()
         .min(1,{error:"Google Drive folder URL is required"}),
+    collectionId:z.string({error:"Enter valid CollectionID"})
+        .refine((id)=>mongoose.isValidObjectId(id),{error:"Enter valid CollectionID"})
+        .nullable()
+        .optional(),
     collectionTitle:z.string()
         .trim()
         .max(200,{error:"Collection title must be at most 200 characters"})

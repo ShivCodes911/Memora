@@ -49,7 +49,7 @@ export function useEvents(enabled = true) {
   const [recommendations, setRecommendations] = useState<EventRecommendation[]>([]);
   const [syncSettings, setSyncSettings] = useState<CalendarSyncSettings>({
     hasPersonalUrl: false,
-    syncFestivals: false,
+    syncFestivals: true,
     lastCalendarSyncAt: null,
   });
   const [loading, setLoading] = useState(false);

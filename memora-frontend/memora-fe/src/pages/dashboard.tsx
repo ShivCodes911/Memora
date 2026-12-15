@@ -869,11 +869,10 @@ export function Dashboard() {
                 setIsCollectionModalOpen(true);
               }}
               onDeleteCollection={async (col) => {
-                if (window.confirm(`Delete collection "${col.title}"? Any saved items will remain safely in your General Vault.`)) {
+                if (window.confirm(`Delete collection "${col.title}" and all saved items inside it (including subfolders)? Move any items you want to keep before deleting.`)) {
                   await deleteCollection(col._id);
-                  refresh();
-                  refreshCollections();
-                  showToast("Collection deleted");
+                  await Promise.all([refresh(), refreshCollections()]);
+                  showToast("Collection and its items deleted");
                 }
               }}
               onShareCollection={(col) => {

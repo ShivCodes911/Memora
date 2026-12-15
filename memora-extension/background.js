@@ -13,8 +13,20 @@ function detectContentType(url) {
   const lower = (url || "").toLowerCase();
   if (lower.includes("youtube.com") || lower.includes("youtu.be")) return "youtube";
   if (lower.includes("x.com") || lower.includes("twitter.com")) return "twitter";
-  if (lower.includes(".pdf") || lower.includes("/pdf") || lower.includes("arxiv.org/pdf")) return "pdf";
-  if (lower.includes(".mp4") || lower.includes(".webm")) return "video";
+  if (lower.includes("reddit.com") || lower.includes("redd.it")) return "reddit";
+  if (lower.includes("instagram.com")) return "instagram";
+  if (
+    lower.includes(".pdf") ||
+    lower.includes("/pdf") ||
+    lower.includes("arxiv.org/pdf") ||
+    lower.includes("drive.google.com") ||
+    lower.includes("docs.google.com")
+  ) {
+    return "pdf";
+  }
+  if (/\.(mp4|webm|mov|mkv)(\?|$)/i.test(lower)) return "video";
+  if (/\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(lower)) return "image";
+  if (/\.(mp3|wav|ogg|m4a)(\?|$)/i.test(lower) || lower.includes("open.spotify.com")) return "audio";
   return "article";
 }
 
@@ -35,7 +47,7 @@ async function checkSimilarForTab(tabId, payload) {
   const { token, backendUrl } = await getSettings();
   if (!token || !payload?.title) {
     await updateBadge(tabId, 0);
-    return null;
+    return { unauthorized: !token, matches: [] };
   }
 
   try {
@@ -54,6 +66,11 @@ async function checkSimilarForTab(tabId, payload) {
       return { unauthorized: true, matches: [] };
     }
 
+    if (!response.ok) {
+      await updateBadge(tabId, 0);
+      return { error: true, matches: [] };
+    }
+
     const result = await response.json();
     const matches = Array.isArray(result.matches) ? result.matches : [];
     await chrome.storage.session.set({
@@ -63,7 +80,8 @@ async function checkSimilarForTab(tabId, payload) {
     return { matches, page: payload };
   } catch (err) {
     console.error("Memora extension checkSimilar error:", err);
-    return null;
+    await updateBadge(tabId, 0);
+    return { offline: true, matches: [] };
   }
 }
 
@@ -73,8 +91,43 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
+  if (msg?.type === "CLEAR_TAB_BADGE" && sender.tab?.id) {
+    chrome.storage.session.remove(`tab_${sender.tab.id}`).catch(() => {});
+    updateBadge(sender.tab.id, 0);
+    return false;
+  }
+
   if (msg?.type === "MANUAL_CHECK") {
     checkSimilarForTab(msg.tabId, msg.payload).then(sendResponse);
+    return true;
+  }
+
+  if (msg?.type === "GET_COLLECTIONS") {
+    (async () => {
+      const { token, backendUrl } = await getSettings();
+      if (!token) {
+        sendResponse({ ok: false, unauthorized: true, collections: [] });
+        return;
+      }
+      try {
+        const res = await fetch(`${backendUrl}/api/v1/collections`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) {
+          await chrome.storage.local.remove(["token"]);
+          sendResponse({ ok: false, unauthorized: true, collections: [] });
+          return;
+        }
+        const data = await res.json();
+        const collections = data?.data?.collection;
+        sendResponse({
+          ok: res.ok,
+          collections: Array.isArray(collections) ? collections : [],
+        });
+      } catch {
+        sendResponse({ ok: false, offline: true, collections: [] });
+      }
+    })();
     return true;
   }
 
@@ -97,9 +150,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             type: detectContentType(msg.payload.url),
             title: msg.payload.title.slice(0, 200),
             description: msg.payload.description || "",
-            collectionId: null,
+            collectionId: msg.payload.collectionId || null,
           }),
         });
+        if (res.status === 401) {
+          await chrome.storage.local.remove(["token"]);
+          sendResponse({ ok: false, status: 401, unauthorized: true, message: "Session expired. Please sign in again." });
+          return;
+        }
         const data = await res.json();
         sendResponse({ ok: res.ok, status: res.status, message: data.message });
       } catch {
@@ -107,6 +165,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
     })();
     return true;
+  }
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url) {
+    chrome.storage.session.remove(`tab_${tabId}`).catch(() => {});
+    updateBadge(tabId, 0);
   }
 });
 

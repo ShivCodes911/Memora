@@ -362,7 +362,8 @@ export function CreateContentModal({
                     `${BACKEND_URL}/api/v1/content/import/drive-folder`,
                     {
                         url: link,
-                        collectionTitle: customDriveTitle.trim() || undefined,
+                        collectionId: selectedCollectionId || undefined,
+                        collectionTitle: !selectedCollectionId ? (customDriveTitle.trim() || undefined) : undefined,
                         apiKey: driveApiKey.trim() || undefined,
                         maxDepth: recursiveSubfolders ? 2 : 0
                     },
@@ -559,18 +560,40 @@ export function CreateContentModal({
                             </div>
 
                             <div className="pt-1 border-t border-blue-500/15 dark:border-blue-400/15 flex flex-col gap-3">
-                                <div>
-                                    <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block mb-1">
-                                        Collection Name <span className="font-normal lowercase text-gray-400">(optional - auto-detected from Drive if blank)</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={customDriveTitle}
-                                        onChange={(e) => setCustomDriveTitle(e.target.value)}
-                                        placeholder="e.g. Distributed Systems Notes 2026"
-                                        className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-xs text-gray-900 dark:text-white outline-none focus:border-blue-500 transition-all placeholder:text-gray-400"
-                                    />
-                                </div>
+                                {collections && collections.length > 0 && (
+                                    <div>
+                                        <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block mb-1">
+                                            Import Into
+                                        </label>
+                                        <select
+                                            value={selectedCollectionId || ""}
+                                            onChange={(e) => setSelectedCollectionId(e.target.value || null)}
+                                            className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-xs text-gray-900 dark:text-white outline-none focus:border-blue-500 transition-all cursor-pointer"
+                                        >
+                                            <option value="">✨ Create new collection (from Drive folder)</option>
+                                            {collections.map((c) => (
+                                                <option key={c._id} value={c._id}>
+                                                    {c.icon || "📁"} {c.title}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+
+                                {!selectedCollectionId && (
+                                    <div>
+                                        <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block mb-1">
+                                            Collection Name <span className="font-normal lowercase text-gray-400">(optional - auto-detected from Drive if blank)</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={customDriveTitle}
+                                            onChange={(e) => setCustomDriveTitle(e.target.value)}
+                                            placeholder="e.g. Distributed Systems Notes 2026"
+                                            className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-xs text-gray-900 dark:text-white outline-none focus:border-blue-500 transition-all placeholder:text-gray-400"
+                                        />
+                                    </div>
+                                )}
 
                                 <div className="flex items-center justify-between gap-4">
                                     <label className="flex items-center gap-2.5 cursor-pointer text-xs text-gray-700 dark:text-gray-300 select-none">

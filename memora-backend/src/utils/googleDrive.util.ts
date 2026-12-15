@@ -275,6 +275,81 @@ function extractItemMetadata(item: unknown): { id: string; name: string; mime: s
     return { id, name: name.trim(), mime, isFolder };
 }
 
+interface ParsedDriveEntry {
+    id: string;
+    name: string;
+    mime: string;
+    isFolder: boolean;
+}
+
+function decodeHtmlEntities(text: string): string {
+    return text
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&#x27;/gi, "'")
+        .replace(/&nbsp;/g, " ");
+}
+
+/**
+ * Parses files and subfolders from Google Drive's static embeddedfolderview HTML
+ */
+function parseEmbeddedFolderHtml(html: string): {
+    folderName: string;
+    items: ParsedDriveEntry[];
+    requiresAuth: boolean;
+} {
+    let folderName = "";
+    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
+    if (titleMatch?.[1]) {
+        const cleaned = decodeHtmlEntities(titleMatch[1]).trim();
+        const lower = cleaned.toLowerCase();
+        if (
+            lower.includes("sign in") ||
+            lower.includes("meet google drive") ||
+            lower.includes("service login")
+        ) {
+            return { folderName: "", items: [], requiresAuth: true };
+        }
+        if (cleaned && lower !== "google drive" && !lower.includes("error 404")) {
+            folderName = cleaned;
+        }
+    }
+
+    const items: ParsedDriveEntry[] = [];
+    const entryChunks = html.split(/<div class="flip-entry" id="entry-/i).slice(1);
+
+    for (const chunk of entryChunks) {
+        const idMatch = chunk.match(/^([a-zA-Z0-9_-]+)"/);
+        const id = idMatch?.[1];
+        if (!id) continue;
+
+        const hrefMatch = chunk.match(/<a[^>]+href="([^"]+)"/i);
+        const href = hrefMatch?.[1] ?? "";
+
+        const mimeMatch = chunk.match(/googleusercontent\.com\/\d+\/type\/([^"']+)/i);
+        const mime = mimeMatch?.[1] ? decodeURIComponent(mimeMatch[1]) : "";
+
+        const titleDivMatch = chunk.match(/<div class="flip-entry-title">([\s\S]*?)<\/div>/i);
+        const rawName = titleDivMatch?.[1] ? decodeHtmlEntities(titleDivMatch[1]).trim() : "";
+
+        const isFolder =
+            mime === "application/vnd.google-apps.folder" ||
+            href.includes("/drive/folders/") ||
+            href.includes("folderview?id=");
+
+        items.push({
+            id,
+            name: rawName || (isFolder ? "Folder" : "Drive File"),
+            mime,
+            isFolder
+        });
+    }
+
+    return { folderName, items, requiresAuth: false };
+}
+
 /**
  * Fetch Google Drive folder files using Google Drive API v3 (if API key available)
  */
@@ -359,28 +434,65 @@ export async function fetchDriveFolderFiles(
         if (depth > maxDepth || visitedFolders.has(currentId) || visitedFolders.size >= MAX_TOTAL_FOLDERS) return;
         visitedFolders.add(currentId);
 
-        const url = `https://drive.google.com/drive/folders/${currentId}`;
-        const res = await fetch(url, {
-            headers: {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "Accept-Language": "en-US,en;q=0.9"
-            },
+        const requestHeaders = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9"
+        };
+
+        let folderName = "";
+        let parsedItems: ParsedDriveEntry[] = [];
+
+        // 1. Try Google Drive's static embeddedfolderview (fast SSR HTML with file list)
+        const embedUrl = `https://drive.google.com/embeddedfolderview?id=${currentId}#list`;
+        const embedRes = await fetch(embedUrl, {
+            headers: requestHeaders,
             signal: AbortSignal.timeout(10000)
         });
 
-        if (!res.ok) {
-            if (res.status === 404) {
+        if (!embedRes.ok) {
+            if (embedRes.status === 404) {
                 throw new Error("Google Drive folder not found (404). Please verify the link.");
             }
-            if (res.status === 403) {
+            if (embedRes.status === 403) {
                 throw new Error("Access denied (403). Please make sure the folder is set to 'Anyone with the link can view'.");
             }
-            throw new Error(`Failed to access Google Drive folder (HTTP ${res.status}).`);
+            throw new Error(`Failed to access Google Drive folder (HTTP ${embedRes.status}).`);
         }
 
-        const html = await res.text();
-        const { folderName, rawItems } = parseDriveHtml(html);
+        if (embedRes.url.includes("accounts.google.com")) {
+            throw new Error("Access denied (403). Please make sure the folder is set to 'Anyone with the link can view'.");
+        }
+
+        const embedHtml = await embedRes.text();
+        const embedParsed = parseEmbeddedFolderHtml(embedHtml);
+        if (embedParsed.requiresAuth) {
+            throw new Error("Access denied (403). Please make sure the folder is set to 'Anyone with the link can view'.");
+        }
+
+        folderName = embedParsed.folderName;
+        parsedItems = embedParsed.items;
+
+        // 2. Fallback to standard /drive/folders HTML if embedded view yielded no entries
+        if (parsedItems.length === 0) {
+            const url = `https://drive.google.com/drive/folders/${currentId}`;
+            const res = await fetch(url, {
+                headers: requestHeaders,
+                signal: AbortSignal.timeout(10000)
+            });
+
+            if (res.ok) {
+                const html = await res.text();
+                const legacyParsed = parseDriveHtml(html);
+                if (!folderName && legacyParsed.folderName) {
+                    folderName = legacyParsed.folderName;
+                }
+                for (const item of legacyParsed.rawItems) {
+                    const meta = extractItemMetadata(item);
+                    if (meta) parsedItems.push(meta);
+                }
+            }
+        }
 
         if (depth === 0 && folderName) {
             rootFolderName = folderName;
@@ -388,10 +500,7 @@ export async function fetchDriveFolderFiles(
 
         const subfoldersToCrawl: { id: string; name: string; path: string }[] = [];
 
-        for (const item of rawItems) {
-            const meta = extractItemMetadata(item);
-            if (!meta) continue;
-
+        for (const meta of parsedItems) {
             if (meta.isFolder) {
                 totalSubfolders++;
                 const folderPath = pathPrefix ? `${pathPrefix}${meta.name}` : meta.name;

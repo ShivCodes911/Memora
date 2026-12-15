@@ -18,8 +18,10 @@
 
     // Trim common platform & search engine suffixes so embeddings match cleaner topic text
     title = title
-      .replace(/\s*-\s*(YouTube|Brave Search|Google Search|Bing|DuckDuckGo)$/i, "")
+      .replace(/\s*-\s*(YouTube|Brave Search|Google Search|Bing|DuckDuckGo|Reddit)$/i, "")
+      .replace(/\s*:\s*r\/[^\s]+$/i, "")
       .replace(/\s*•\s*Instagram.*$/i, "")
+      .replace(/\s+on\s+Instagram.*$/i, "")
       .replace(/\s*\/\s*X$/i, "")
       .trim();
 
@@ -36,7 +38,11 @@
   }
 
   function notifyBackground() {
-    if (shouldSkipPage()) return;
+    if (shouldSkipPage()) {
+      lastKey = "";
+      chrome.runtime.sendMessage({ type: "CLEAR_TAB_BADGE" }).catch(() => {});
+      return;
+    }
     const info = extractPageInfo();
     if (!info.title || info.title.length < 4) return;
 
