@@ -77,6 +77,17 @@ async function checkSimilarForTab(tabId, payload) {
       [`tab_${tabId}`]: { page: payload, matches, checkedAt: Date.now() },
     });
     await updateBadge(tabId, matches.length);
+
+    if (matches.length > 0) {
+      chrome.tabs.sendMessage(tabId, {
+        type: "SIMILAR_MATCHES",
+        matches,
+        page: payload,
+      }).catch(() => {});
+    } else {
+      chrome.tabs.sendMessage(tabId, { type: "HIDE_SIMILAR_POPUP" }).catch(() => {});
+    }
+
     return { matches, page: payload };
   } catch (err) {
     console.error("Memora extension checkSimilar error:", err);
@@ -172,6 +183,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.url) {
     chrome.storage.session.remove(`tab_${tabId}`).catch(() => {});
     updateBadge(tabId, 0);
+    chrome.tabs.sendMessage(tabId, {
+      type: "TAB_URL_CHANGED",
+      url: changeInfo.url,
+    }).catch(() => {});
   }
 });
 

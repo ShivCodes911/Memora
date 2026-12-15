@@ -433,6 +433,27 @@ export function Dashboard() {
     }
   }
 
+  async function handleRenameTitle(contentId: string, title: string) {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    try {
+      await axios.patch(
+        `${BACKEND_URL}/api/v1/content/${contentId}`,
+        { title: trimmed },
+        { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } }
+      );
+      patchLocal(contentId, { title: trimmed });
+      showToast("Title updated ✏️");
+    } catch (err) {
+      showToast(
+        axios.isAxiosError(err) && typeof err.response?.data?.message === "string"
+          ? err.response.data.message
+          : "Failed to update title"
+      );
+      throw err;
+    }
+  }
+
   // Navigation Items Config
   const NAV_ITEMS: NavItemConfig[] = [
     {
@@ -821,7 +842,7 @@ export function Dashboard() {
                           ? "AI Chat"
                           : undefined
               }
-              onOpenTree={isViewingAllCollections ? undefined : () => setIsTreeDrawerOpen(true)}
+              onOpenTree={currentWorkspace === "personal" && !isViewingAllCollections ? () => setIsTreeDrawerOpen(true) : undefined}
               onOpenEvents={currentWorkspace === "personal" ? () => setIsEventsDrawerOpen(true) : undefined}
               recommendationsCount={recommendations.filter((r) => r.suggestedContent.length > 0).length}
             />
@@ -980,7 +1001,7 @@ export function Dashboard() {
                         className="px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all shadow-md active:scale-95 flex items-center gap-1.5 cursor-pointer"
                       >
                         <span>+</span>
-                        <span>Add to Folder</span>
+                        <span>Add</span>
                       </button>
                     </div>
                   </div>
@@ -1108,6 +1129,7 @@ export function Dashboard() {
                           isFavourite={item.isFavourite === true}
                           // hearts only on your own content, not in a shared workspace
                           onToggleFavourite={currentWorkspace === "personal" ? handleToggleFavourite : undefined}
+                          onRenameTitle={currentWorkspace === "personal" ? handleRenameTitle : undefined}
                         />
                       </div>
                       );
@@ -1355,7 +1377,7 @@ export function Dashboard() {
       />
 
       <FolderTreeDrawer
-        open={isTreeDrawerOpen}
+        open={isTreeDrawerOpen && currentWorkspace === "personal"}
         onClose={() => setIsTreeDrawerOpen(false)}
         collections={collections}
         contents={contents}

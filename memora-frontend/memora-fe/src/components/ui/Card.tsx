@@ -36,6 +36,7 @@ interface CardProps {
     onAskAI?: (contentId: string, title: string) => void;
     isFavourite?: boolean;
     onToggleFavourite?: (contentId: string, isFavourite: boolean) => void;
+    onRenameTitle?: (contentId: string, title: string) => Promise<void>;
 }
 
 interface LinkMetadata {
@@ -142,6 +143,7 @@ export const Card = ({
     onAskAI,
     isFavourite = false,
     onToggleFavourite,
+    onRenameTitle,
 }: CardProps) => {
     const [metadata, setMetadata] = useState<LinkMetadata | null>(null);
     const [imgError, setImgError] = useState(false);
@@ -160,6 +162,9 @@ export const Card = ({
     const [isEditingDesc, setIsEditingDesc] = useState(false);
     const [isSavingDesc, setIsSavingDesc] = useState(false);
     const [isNoteExpanded, setIsNoteExpanded] = useState(false);
+    const [titleText, setTitleText] = useState(title);
+    const [isEditingTitle, setIsEditingTitle] = useState(false);
+    const [isSavingTitle, setIsSavingTitle] = useState(false);
     const [thumbError, setThumbError] = useState(false);
     const [ytThumbVariant, setYtThumbVariant] = useState<"maxres" | "mq">("maxres");
     const [playerOpen, setPlayerOpen] = useState(false);
@@ -168,12 +173,18 @@ export const Card = ({
     const checkClosedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const titleInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         setDescText(description || "");
         setIsNoteExpanded(false);
         setIsEditingDesc(false);
     }, [description]);
+
+    useEffect(() => {
+        setTitleText(title);
+        setIsEditingTitle(false);
+    }, [title]);
 
     useEffect(() => {
         setThumbError(false);
@@ -197,6 +208,19 @@ export const Card = ({
             return () => clearTimeout(timer);
         }
     }, [isEditingDesc]);
+
+    useEffect(() => {
+        if (isEditingTitle) {
+            const timer = setTimeout(() => {
+                const el = titleInputRef.current;
+                if (el) {
+                    el.focus();
+                    el.select();
+                }
+            }, 60);
+            return () => clearTimeout(timer);
+        }
+    }, [isEditingTitle]);
 
     // Clean up closed popup monitoring interval on unmount
     useEffect(() => {
@@ -244,6 +268,11 @@ export const Card = ({
                     setPlayerOpen(false);
                     return;
                 }
+                if (isEditingTitle) {
+                    setTitleText(title);
+                    setIsEditingTitle(false);
+                    return;
+                }
                 if (isEditingDesc || isNoteExpanded) {
                     if (isEditingDesc) {
                         setDescText(description || "");
@@ -257,7 +286,7 @@ export const Card = ({
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [isMoveMenuOpen, isEditingDesc, isNoteExpanded, description, readerOpen, playerOpen, isFloatingPreviewActive]);
+    }, [isMoveMenuOpen, isEditingTitle, isEditingDesc, isNoteExpanded, title, description, readerOpen, playerOpen, isFloatingPreviewActive]);
 
     // Fetch OG metadata for every card except YouTube (twitter uses it for the tweet preview)
     useEffect(() => {
@@ -303,6 +332,24 @@ export const Card = ({
             if (onCopyToast) onCopyToast("Failed to save note");
         } finally {
             setIsSavingDesc(false);
+        }
+    };
+
+    const handleSaveTitle = async () => {
+        const trimmed = titleText.trim();
+        if (!trimmed || !onRenameTitle) return;
+        if (trimmed === title.trim()) {
+            setIsEditingTitle(false);
+            return;
+        }
+        try {
+            setIsSavingTitle(true);
+            await onRenameTitle(_id, trimmed);
+            setIsEditingTitle(false);
+        } catch {
+            // error toast handled by parent
+        } finally {
+            setIsSavingTitle(false);
         }
     };
 
@@ -438,7 +485,7 @@ export const Card = ({
 
 
     // the slide-up panel is only used for editing; reading the note expands inline
-    const isPanelOpen = isEditingDesc;
+    const isPanelOpen = isEditingDesc || isEditingTitle;
 
     // Collapsed read-only note preview or placeholder button at the bottom of the card
     const renderReadOnlyNote = (openHref?: string) => {
@@ -473,6 +520,7 @@ export const Card = ({
                         type="button"
                         onClick={(e) => {
                             e.stopPropagation();
+                            setIsEditingTitle(false);
                             setIsEditingDesc(true);
                             setIsNoteExpanded(true);
                         }}
@@ -502,6 +550,7 @@ export const Card = ({
                     <div
                         onClick={(e) => {
                             e.stopPropagation();
+                            setIsEditingTitle(false);
                             setIsNoteExpanded(true);
                             setIsEditingDesc(true);
                         }}
@@ -582,6 +631,82 @@ export const Card = ({
                     }`}
             >
                 {/* Edit Mode (reading the note happens inline in renderReadOnlyNote) */}
+                {isEditingTitle && (
+                    <>
+                        <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-white/10 shrink-0">
+                            <span className="text-xs font-semibold text-purple-400">
+                                Edit Title
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setTitleText(title);
+                                    setIsEditingTitle(false);
+                                }}
+                                className={`p-1 rounded-lg text-xs transition-colors cursor-pointer ${isDark ? "text-gray-400 hover:text-white hover:bg-white/10" : "text-gray-500 hover:text-gray-900 hover:bg-gray-100"
+                                    }`}
+                                title="Cancel (Esc)"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className={`flex flex-col gap-2 rounded-xl p-3 border shadow-inner transition-all ${isDark
+                                ? "bg-[#121212] border-white/10 focus-within:border-purple-500/50 focus-within:ring-1 focus-within:ring-purple-500/20"
+                                : "bg-gray-50 border-gray-200 focus-within:border-purple-500 focus-within:ring-1 focus-within:ring-purple-500/20"
+                            }`}>
+                            <input
+                                ref={titleInputRef}
+                                type="text"
+                                maxLength={200}
+                                value={titleText}
+                                onChange={(e) => setTitleText(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        handleSaveTitle();
+                                    }
+                                }}
+                                placeholder="Enter card title..."
+                                className={`w-full bg-transparent text-xs outline-none font-medium ${isDark ? "text-gray-100 placeholder:text-gray-500" : "text-gray-800 placeholder:text-gray-400"
+                                    }`}
+                            />
+                            <div className="text-[10px] text-gray-400 text-right tabular-nums">
+                                {titleText.length}/200
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-2.5 mt-auto shrink-0 border-t border-white/5">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setTitleText(title);
+                                    setIsEditingTitle(false);
+                                }}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${isDark ? "text-gray-400 hover:text-gray-200 hover:bg-white/5" : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+                                    }`}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleSaveTitle}
+                                disabled={isSavingTitle || !titleText.trim()}
+                                className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-purple-600 hover:bg-purple-500 active:scale-95 text-white shadow-md hover:shadow-purple-500/25 transition-all disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                            >
+                                {isSavingTitle ? (
+                                    <>
+                                        <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                        <span>Saving...</span>
+                                    </>
+                                ) : (
+                                    <span>Save Title</span>
+                                )}
+                            </button>
+                        </div>
+                    </>
+                )}
+
                 {isEditingDesc && (
                     <>
                         {/* Editor Header */}
@@ -823,6 +948,27 @@ export const Card = ({
                                     isDark ? "bg-[#18181b]/98 border-white/10 text-gray-200" : "bg-white/98 border-gray-200 text-gray-800"
                                 }`}
                             >
+                                {/* Edit title */}
+                                {onRenameTitle && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsMenuOpen(false);
+                                            setIsEditingDesc(false);
+                                            setTitleText(title);
+                                            setIsEditingTitle(true);
+                                        }}
+                                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors flex items-center gap-2 cursor-pointer ${
+                                            isDark ? "hover:bg-white/10 text-gray-200" : "hover:bg-gray-100 text-gray-700"
+                                        }`}
+                                    >
+                                        <svg className="w-4 h-4 shrink-0 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                        </svg>
+                                        <span>Edit title</span>
+                                    </button>
+                                )}
+
                                 {/* 1. Move to Collection */}
                                 {(onMoveCollection || (collections && collections.length > 0)) && (
                                     <button

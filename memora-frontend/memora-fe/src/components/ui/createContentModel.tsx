@@ -6,6 +6,7 @@ import type { ContentType } from "../../types/content";
 import type { Collection } from "../../types/collection";
 import { YoutubeIcon } from "../../icons/youtube";
 import { PdfIcon } from "../../icons/pdfIcon";
+import { CollectionIcon } from "../collections/CollectionIcon";
 
 export interface ContentPrefill {
     link: string;
@@ -103,6 +104,183 @@ export function isDriveFolderUrl(urlStr: string): boolean {
         /drive(?:\.google\.com)?\/(?:u\/\d+\/)?(?:mobile\/)?folders\/([a-zA-Z0-9_-]+)/i.test(str) ||
         /drive(?:\.google\.com)?\/(?:folderview|open)\?.*?\bid=([a-zA-Z0-9_-]+)/i.test(str) ||
         (/[?&]id=([a-zA-Z0-9_-]{15,60})/i.test(str) && str.includes("drive.google.com"))
+    );
+}
+
+function CollectionSelect({
+    collections,
+    value,
+    onChange,
+    emptyLabel,
+    focusClass = "focus:border-purple-500",
+}: {
+    collections: Collection[];
+    value: string | null;
+    onChange: (id: string | null) => void;
+    emptyLabel: string;
+    focusClass?: string;
+}) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement | null>(null);
+    const selected = collections.find((c) => c._id === value) || null;
+
+    useEffect(() => {
+        if (!open) return;
+        const handleOutside = (e: MouseEvent) => {
+            if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleOutside);
+        return () => document.removeEventListener("mousedown", handleOutside);
+    }, [open]);
+
+    return (
+        <div className="relative" ref={ref}>
+            <button
+                type="button"
+                onClick={() => setOpen((prev) => !prev)}
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-xs sm:text-sm ${focusClass} outline-none transition-all cursor-pointer`}
+            >
+                <span className="flex items-center gap-2 min-w-0">
+                    {selected ? (
+                        <>
+                            <CollectionIcon icon={selected.icon} className="w-4 h-4 shrink-0" />
+                            <span className="truncate font-medium">{selected.title}</span>
+                        </>
+                    ) : (
+                        <span className="truncate">{emptyLabel}</span>
+                    )}
+                </span>
+                <svg className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
+
+            {open && (
+                <div className="absolute top-full left-0 right-0 mt-1.5 p-1 bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 rounded-xl shadow-xl z-50 max-h-52 overflow-y-auto">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            onChange(null);
+                            setOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm text-left transition-colors cursor-pointer ${
+                            !selected
+                                ? "bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400 font-medium"
+                                : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                        }`}
+                    >
+                        <span className="truncate">{emptyLabel}</span>
+                    </button>
+                    {collections.map((c) => (
+                        <button
+                            key={c._id}
+                            type="button"
+                            onClick={() => {
+                                onChange(c._id);
+                                setOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm text-left transition-colors cursor-pointer ${
+                                selected?._id === c._id
+                                    ? "bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400 font-medium"
+                                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                            }`}
+                        >
+                            <CollectionIcon icon={c.icon} className="w-4 h-4 shrink-0" />
+                            <span className="truncate">{c.title}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+const REMINDER_OPTIONS: { value: number; label: string }[] = [
+    { value: 0, label: "No reminder" },
+    { value: 1, label: "Tomorrow" },
+    { value: 3, label: "In 3 days" },
+    { value: 7, label: "In 1 week" },
+    { value: 30, label: "In 1 month" },
+];
+
+function ReminderClockIcon() {
+    return (
+        <img
+            width="16"
+            height="16"
+            src="https://img.icons8.com/sf-black-filled/64/clock.png"
+            alt="clock"
+            className="w-4 h-4 object-contain shrink-0 dark:invert opacity-80 dark:opacity-90"
+        />
+    );
+}
+
+function ReminderSelect({
+    value,
+    onChange,
+}: {
+    value: number;
+    onChange: (days: number) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement | null>(null);
+    const selected = REMINDER_OPTIONS.find((opt) => opt.value === value) ?? {
+        value: 0,
+        label: "No reminder",
+    };
+
+    useEffect(() => {
+        if (!open) return;
+        const handleOutside = (e: MouseEvent) => {
+            if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleOutside);
+        return () => document.removeEventListener("mousedown", handleOutside);
+    }, [open]);
+
+    return (
+        <div className="relative" ref={ref}>
+            <button
+                type="button"
+                onClick={() => setOpen((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 outline-none transition-all cursor-pointer"
+            >
+                <span className="flex items-center gap-2 min-w-0">
+                    {selected.value > 0 && <ReminderClockIcon />}
+                    <span className="truncate">{selected.label}</span>
+                </span>
+                <svg className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
+
+            {open && (
+                <div className="absolute bottom-full left-0 right-0 mb-1.5 p-1 bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 rounded-xl shadow-xl z-50">
+                    {REMINDER_OPTIONS.map((opt) => (
+                        <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => {
+                                onChange(opt.value);
+                                setOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-left transition-colors cursor-pointer ${
+                                value === opt.value
+                                    ? "bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400 font-medium"
+                                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                            }`}
+                        >
+                            {opt.value > 0 && <ReminderClockIcon />}
+                            <span>{opt.label}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
     );
 }
 
@@ -565,18 +743,13 @@ export function CreateContentModal({
                                         <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block mb-1">
                                             Import Into
                                         </label>
-                                        <select
-                                            value={selectedCollectionId || ""}
-                                            onChange={(e) => setSelectedCollectionId(e.target.value || null)}
-                                            className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-xs text-gray-900 dark:text-white outline-none focus:border-blue-500 transition-all cursor-pointer"
-                                        >
-                                            <option value="">✨ Create new collection (from Drive folder)</option>
-                                            {collections.map((c) => (
-                                                <option key={c._id} value={c._id}>
-                                                    {c.icon || "📁"} {c.title}
-                                                </option>
-                                            ))}
-                                        </select>
+                                        <CollectionSelect
+                                            collections={collections}
+                                            value={selectedCollectionId}
+                                            onChange={setSelectedCollectionId}
+                                            emptyLabel="✨ Create new collection (from Drive folder)"
+                                            focusClass="focus:border-blue-500"
+                                        />
                                     </div>
                                 )}
 
@@ -754,18 +927,12 @@ export function CreateContentModal({
                                     <label className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block mb-1.5">
                                         Collection <span className="font-normal lowercase">(optional folder)</span>
                                     </label>
-                                    <select
-                                        value={selectedCollectionId || ""}
-                                        onChange={(e) => setSelectedCollectionId(e.target.value || null)}
-                                        className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 outline-none transition-all cursor-pointer"
-                                    >
-                                        <option value="">🏠 Home (no collection)</option>
-                                        {collections.map((c) => (
-                                            <option key={c._id} value={c._id}>
-                                                {c.icon || "📁"} {c.title}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    <CollectionSelect
+                                        collections={collections}
+                                        value={selectedCollectionId}
+                                        onChange={setSelectedCollectionId}
+                                        emptyLabel="🏠 Home (no collection)"
+                                    />
                                 </div>
                             )}
 
@@ -827,17 +994,10 @@ export function CreateContentModal({
                                     <label className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block mb-1.5">
                                         Remind me <span className="font-normal lowercase">(optional, at 12:00 PM)</span>
                                     </label>
-                                    <select
+                                    <ReminderSelect
                                         value={remindInDays}
-                                        onChange={(e) => setRemindInDays(Number(e.target.value))}
-                                        className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 outline-none transition-all cursor-pointer"
-                                    >
-                                        <option value={0}>No reminder</option>
-                                        <option value={1}>⏰ Tomorrow</option>
-                                        <option value={3}>⏰ In 3 days</option>
-                                        <option value={7}>⏰ In 1 week</option>
-                                        <option value={30}>⏰ In 1 month</option>
-                                    </select>
+                                        onChange={setRemindInDays}
+                                    />
                                 </div>
                             )}
                         </>
