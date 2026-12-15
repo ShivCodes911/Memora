@@ -508,6 +508,26 @@ const safeDecode=(text:string):string=>{
     }
 };
 
+// youtube's official oEmbed: small json with the video title, channel and thumbnail, null if it fails
+async function fetchYouTubeOembed(videoUrl:string):Promise<{title:string; author:string; thumbnail:string}|null>{
+    try {
+        const response=await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(videoUrl)}`,{signal:AbortSignal.timeout(5000)});
+        if(!response.ok){
+            return null;
+        };
+        // outside data: check every field before using it
+        const data:unknown=await response.json();
+        if(typeof data!=="object" || data===null || !("title" in data) || typeof data.title!=="string"){
+            return null;
+        };
+        const author="author_name" in data && typeof data.author_name==="string" ? data.author_name : "";
+        const thumbnail="thumbnail_url" in data && typeof data.thumbnail_url==="string" ? data.thumbnail_url : "";
+        return {title:data.title,author,thumbnail};
+    } catch {
+        return null;
+    }
+};
+
 export const fetchMetadata = async (req: Request, res: Response) => {
     try {
         const urlStr=req.query.url;
@@ -559,6 +579,23 @@ export const fetchMetadata = async (req: Request, res: Response) => {
                 type: "pdf"
             });
         }
+
+        // youtube pages are ~1.5 MB and slow (often past the 8s timeout), so ask the small oEmbed api instead
+        const isYouTube=/(^|\.)youtube\.com$/.test(parsedUrl.hostname) || parsedUrl.hostname==="youtu.be";
+        if(isYouTube){
+            const video=await fetchYouTubeOembed(targetUrl);
+            if(video){
+                return res.status(200).json({
+                    title:video.title,
+                    description:video.author ? `by ${video.author}` : "",
+                    image:video.thumbnail,
+                    favicon,
+                    domain:parsedUrl.hostname,
+                    isPdf:false,
+                    type:"youtube"
+                })
+            };
+        };
 
         const response=await safeFetch(targetUrl,{
             headers: {
