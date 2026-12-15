@@ -829,7 +829,7 @@ export const importDriveFolder = async (req: Request, res: Response) => {
             });
         }
 
-        const { url, collectionTitle, apiKey, maxDepth } = parsed.data;
+        const { url, collectionId, collectionTitle, apiKey, maxDepth } = parsed.data;
 
         const folderId = extractDriveFolderId(url);
         if (!folderId) {
@@ -840,22 +840,34 @@ export const importDriveFolder = async (req: Request, res: Response) => {
 
         // Fetch folder contents (supports both zero-API-key public scraping and official Drive API v3)
         const driveResult = await fetchDriveFolderFiles(folderId, apiKey, maxDepth);
-        const resolvedTitle = collectionTitle || driveResult.folderName || "Google Drive Folder";
 
-        // 1. Create or find root Collection for this folder
-        let collection = await collectionModel.findOne({
-            userId,
-            title: resolvedTitle,
-            parentId: null
-        });
+        let collection = null;
+        let resolvedTitle = collectionTitle || driveResult.folderName || "Google Drive Folder";
 
-        if (!collection) {
-            collection = await collectionModel.create({
+        if (collectionId) {
+            collection = await collectionModel.findOne({ _id: collectionId, userId });
+            if (!collection) {
+                return res.status(404).json({
+                    message: "Target collection not found"
+                });
+            }
+            resolvedTitle = collection.title;
+        } else {
+            // 1. Create or find root Collection for this folder
+            collection = await collectionModel.findOne({
                 userId,
                 title: resolvedTitle,
-                icon: "📁",
                 parentId: null
             });
+
+            if (!collection) {
+                collection = await collectionModel.create({
+                    userId,
+                    title: resolvedTitle,
+                    icon: "📁",
+                    parentId: null
+                });
+            }
         }
 
         const rootCollectionId = collection._id as mongoose.Types.ObjectId;

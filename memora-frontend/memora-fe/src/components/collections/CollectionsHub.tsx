@@ -70,17 +70,19 @@ export function CollectionsHub({
         ).length;
     };
 
+    const collectionIds = useMemo(() => new Set(collections.map((c) => c._id)), [collections]);
+
     const filteredCollections = useMemo(() => {
         if (!search.trim()) {
-            return collections.filter((c) => !c.parentId);
+            return collections.filter((c) => !c.parentId || !collectionIds.has(c.parentId));
         }
         const q = search.toLowerCase();
         return collections.filter((c) => c.title.toLowerCase().includes(q));
-    }, [collections, search]);
+    }, [collections, collectionIds, search]);
 
     const rootFolderCount = useMemo(() => {
-        return collections.filter((c) => !c.parentId).length;
-    }, [collections]);
+        return collections.filter((c) => !c.parentId || !collectionIds.has(c.parentId)).length;
+    }, [collections, collectionIds]);
 
     const totalOrganizedItems = useMemo(() => {
         return contents.filter((item) => item.type !== "shared_brain" && Boolean(item.collectionId)).length;
