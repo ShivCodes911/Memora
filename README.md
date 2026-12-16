@@ -1,27 +1,19 @@
 # Memora
 
-**Memora is an intelligent "second brain" for links.** Save the YouTube videos, X/Twitter posts, web articles, and PDFs you want to keep in one place, organize them into nested collections, detect semantically similar bookmarks before saving duplicates, and resurface saved links proactively ahead of upcoming calendar events and festivals.
+**Memora is an AI-assisted "second brain" for links.** Save YouTube videos, X/Twitter posts, Reddit & Instagram links, web articles, PDFs, and Google Drive folders in one vault, prevent semantic duplicates before saving, chat with Gemini AI about any saved card, and proactively resurface bookmarks ahead of upcoming calendar events and scheduled reminders.
 
 ---
 
 ## Why Memora
 
-Useful links end up scattered across browser bookmarks, chat messages, and "watch later" lists. When you need them again—or want to hand them to someone else—they are hard to find.
+Useful links end up scattered across browser bookmarks, chat messages, and "watch later" lists. When you need them again—or want to share a curated topic—they are buried or forgotten.
 
-Memora gives every link an intelligent home:
+Memora turns passive bookmarks into an active knowledge workspace:
 
-- **Save & Deduplicate (Local ML):** Save any video, tweet, article, or PDF with automatic link previews, while local embeddings (`Xenova/all-MiniLM-L6-v2`) warn you if you already saved something similar—right inside the dashboard or Chrome/Brave browser extension.
-- **Organize:** Sort links into **nested collections & subfolders**, or import an entire Google Drive folder structure automatically.
-- **Proactive Calendar Recall:** Connect your personal `.ics` calendar feed and/or public Indian Holidays & Festivals so Memora surfaces relevant saved bookmarks within a **15-day** window before birthdays, exams, trips, and festivals.
-- **Annotate & Share:** Take expandable card notes and share any single collection or your whole brain with an unguessable public link (no login required to view).
-
-### Example: organizing & rediscovering links automatically
-
-> Ms. Sharma teaches Class 5 and Class 6, and also saves recipes and event ideas in Memora.
->
-> 1. She organizes study material into **📘 Class 5** and **📗 Class 6** and shares only Class 5's public `/share/c/...` link with her students.
-> 2. When she searches or browses a topic using the **Memora Extension**, Memora warns her if she already saved a similar video or question bank inside her collections.
-> 3. Before an upcoming **🎂 Birthday** or **🪔 Festival** synced from Google Calendar, the **Calendar** drawer surfaces her saved cake recipes, gift links, and decor ideas automatically.
+- **Save & Deduplicate (Local ML):** Save videos, tweets, Reddit/Instagram posts, articles, or PDFs with fast previews (including YouTube oEmbed), while local embeddings (`Xenova/all-MiniLM-L6-v2`) warn you before saving near-duplicates—inside both the web app and the Chrome/Brave browser extension.
+- **Organize & Import:** Sort links into **nested collections & subfolders**, browse via the **Folder Tree Drawer**, or recursively import public Google Drive folders (without needing an API key) into a new or existing collection.
+- **Proactive Calendar Recall & Push Reminders:** Sync your personal `.ics` calendar feed and default Holidays & Festivals so Memora ranks relevant saved bookmarks within a **15-day** window, plus schedule card reminders with **VAPID Web Push** notifications.
+- **Card-Aware AI Chat & Sharing:** Open a streaming **Gemini AI** conversation grounded in any card's title, link, and notes, or share any collection (`/share/c/:shareHash`) or whole brain (`/share/:shareLink`) read-only with 1-click cloning.
 
 ---
 
@@ -29,33 +21,20 @@ Memora gives every link an intelligent home:
 
 | Feature | Description |
 |---|---|
-| **Accounts** | Sign up and sign in with a username and password. Passwords are hashed with `bcrypt`, and sessions use JWT (`POST /auth/signup`, `POST /auth/signin`, `GET /auth/me`). |
-| **Save & Preview Content** | Save YouTube videos, native videos, X/Twitter posts, PDFs, and web articles (`POST /content`). The backend fetches link previews via `/content/preview/metadata` (with safe fallback titles when sites block automated scrapers). |
-| **ML Smart Duplicate Detection** | Generates local 384-d embeddings (`Xenova/all-MiniLM-L6-v2`) and combines semantic similarity, keyword overlap, and collection names to catch near-duplicate links before saving (`POST /content/check-similar`, `POST /content/backfill-embeddings`). |
-| **Browser Extension (MV3)** | Chrome/Brave extension (`memora-extension/`) that cleans tab/search titles, flags semantically similar saved bookmarks while browsing, and saves new links directly into Memora. |
-| **Calendar Sync & 15-Day ML Recall** | Floating rounded **Calendar** drawer with an interactive month grid, `+ Create` pill, personal HTTPS `.ics` calendar sync (supporting `FREQ=YEARLY` repeats), 1-click Indian Festivals feed, and occasion-aware ML bookmark suggestions for the next 15 days. |
-| **In-App Readers & Previews** | Watch YouTube/videos in a modal player, read PDFs/Google Drive files in a full-screen reader, scroll X embeds and click to open compact preview windows, and view uncropped article banners with inline titles. |
-| **Card Notes** | Add, view, and edit expandable personal notes right inside every card (`PUT/PATCH /content/:contentId`), with a compact **Notes + Open** row on website and Twitter cards. |
-| **Nested Collections & Drive Import** | Group content into custom icon collections with nested subfolders (`parentId`), browse via the **Folder Tree Drawer**, or recursively import public Google Drive folders (`POST /content/import/drive-folder`). |
-| **Newest-First Ordering & Bulk Actions** | Newly saved items always appear at the top (`_id` descending), and multi-select bulk delete removes up to 100 items at once (`POST /content/delete-many`). |
-| **Share Collection / Whole Brain** | Generate secret `crypto.randomBytes` public links for one collection (`/share/c/:shareHash`) or your entire vault (`/share/:shareLink`), revoke anytime, or clone shared collections/brains into your workspace. |
-| **Dashboard UI** | Instant search, type filters, collapsible sidebar (`Ctrl+\`), light & dark themes, pagination, and toast notifications. |
+| **Accounts & Isolation** | Username/password auth with `bcrypt` hashing and JWT sessions (`POST /auth/signup`, `POST /auth/signin`, `GET /auth/me`). All private queries scope strictly by `userId`. |
+| **Save, Preview & SSRF Guard** | Supports `youtube`, `video`, `twitter`, `reddit`, `instagram`, `pdf`, `article`, `image`, `audio`, and `shared_brain`. Link previews use YouTube oEmbed (`fetchYouTubeOembed`) and SSRF-protected scraping (`safeUrl.util.ts`). |
+| **ML Smart Duplicate Detection** | Generates local 384-d embeddings (`Xenova/all-MiniLM-L6-v2`) combining title, notes, and folder name (`POST /content/check-similar`, `POST /content/backfill-embeddings`). |
+| **Browser Extension (MV3)** | Chrome/Brave extension (`memora-extension/`) that catches SPA URL transitions (including Instagram search & post captions), pops up a floating Shadow DOM alert when related memories exist, and saves links in 1 click. |
+| **Calendar Sync & 15-Day ML Recall** | Floating **Calendar** drawer with interactive month grid, personal HTTPS `.ics` sync (`FREQ=YEARLY` support), default Holidays & Festivals feed, and occasion-aware cosine + keyword recall for the next 15 days. |
+| **Card-Aware Gemini AI Chat** | Contextual per-card AI chat (`POST /chat`) with Server-Sent Events (SSE) streaming and persistent conversation history rendered with Markdown (`react-markdown` + `remark-gfm`). |
+| **Scheduled Reminders & Web Push** | Set per-card reminders (`Tomorrow`, `3 days`, `1 week`, `1 month`, or custom days) delivered via Service Worker (`public/sw.js`) VAPID Web Push and cron endpoints (`/jobs/reminders`, `/jobs/inactivity`). |
+| **In-App Readers, Notes & Edit Title** | 16:9 blurred-backdrop video modal, full-screen PDF/Drive reader, expandable card notes, favorites (`❤️`), inline/menu **Edit title**, and 1-click move across collections. |
+| **Nested Collections & Drive Import** | Custom sticker/icon folders (`parentId` nesting), Folder Tree Drawer, recursive deletion (removes subfolders, items, and attached reminders), and recursive public Google Drive import via `embeddedfolderview` + optional API v3. |
+| **Trending Feed & Public Sharing** | Live DEV.to trending articles (`/trending`) with 1-click **Save to Vault**, bulk delete up to 100 items, and secret read-only sharing + cloning (`/share/c/:shareHash`, `/share/:shareLink`). |
 
 ---
 
-## How it works
-
-### The five building blocks
-
-| Block | What it is | Example |
-|---|---|---|
-| **User** | An account owner (optional private `.ics` sync preferences stored with `select: false`). | `alex` |
-| **Content** | One saved link (newest-first) with notes and optional ML vector (`embedding`, `select: false`). | `"DBMS Question Bank"` (PDF) |
-| **Collection** | A named folder (optionally nested via `parentId`) with an icon. | `🧠 4th sem` |
-| **Event** | A manual or `.ics`-synced calendar date (`birthday`, `festival`, `exam`, `travel`, `work`, `shopping`, `other`). | `"Christmas"` (`festival_ics`) |
-| **Share link** | A random URL hash for read-only public sharing. | `/share/c/15ccd74ff616448dd289` |
-
-### How they relate
+## Data Model & Architecture
 
 ```mermaid
 erDiagram
@@ -64,6 +43,11 @@ erDiagram
     USER ||--o{ CONTENT : saves
     COLLECTION |o--o{ CONTENT : contains
     USER ||--o{ EVENT : schedules
+    USER ||--o{ REMINDER : creates
+    CONTENT ||--o{ REMINDER : triggers
+    USER ||--o{ CONVERSATION : chats
+    CONTENT |o--o{ CONVERSATION : "scopes context for"
+    USER ||--o{ PUSH_SUBSCRIPTION : registers
     USER ||--o| LINK : "shares whole brain via"
 
     USER {
@@ -76,19 +60,21 @@ erDiagram
     COLLECTION {
         ObjectId _id
         string title
-        string icon "default 📁"
+        string icon
         ObjectId userId
-        ObjectId parentId "null = root collection"
-        string shareHash "only present while shared"
+        ObjectId parentId "null = root"
+        string shareHash "only while shared"
     }
     CONTENT {
         ObjectId _id
         string link
-        string type
+        string type "10 content types"
         string title
         string description
+        number[] embedding "384-d MiniLM vector"
+        boolean isFavourite
         ObjectId userId
-        ObjectId collectionId "null = General Vault"
+        ObjectId collectionId "null = Home Vault"
     }
     EVENT {
         ObjectId _id
@@ -99,213 +85,178 @@ erDiagram
         string externalUid
         ObjectId userId
     }
+    REMINDER {
+        ObjectId _id
+        ObjectId userId
+        ObjectId contentId
+        Date remindAt
+        string note
+    }
+    CONVERSATION {
+        ObjectId _id
+        ObjectId userId
+        ObjectId contentId "optional card scope"
+        array messages
+    }
+    PUSH_SUBSCRIPTION {
+        ObjectId _id
+        ObjectId userId
+        string endpoint
+        object keys
+    }
     LINK {
         string hash
         ObjectId userId
     }
 ```
 
-In words:
+### Content Types
 
-- A **user** owns collections (nested via `parentId`), saved content items, and calendar events.
-- Each piece of content belongs to **at most one** collection (`collectionId: null` sits in the General Vault / All Content).
-- **Children store parent IDs:** `Content` stores `collectionId`, and subfolders store `parentId` on `Collection`. Moving a card updates a single field.
-- Imported calendar events are keyed by `{ userId, source, externalUid }` so background `.ics` refreshes update changed dates cleanly without creating duplicates.
-
-### Content types
-
-`youtube`, `twitter`, `image`, `video`, `article`, `audio`, `pdf`, `shared_brain`
-
-(`shared_brain` represents a saved link to someone else's public shared brain shown under **Shared With Me** in the sidebar.)
+`youtube`, `twitter`, `image`, `video`, `article`, `audio`, `pdf`, `shared_brain`, `reddit`, `instagram`
 
 ---
 
 ## Workflows
 
-### 1. Sign up and sign in
-
+### 1. Request Lifecycle
 ```text
-POST /api/v1/auth/signup   { username, password }   → account created (bcrypt hash)
-POST /api/v1/auth/signin   { username, password }   → { token }
+Request → Express 5 router → authMiddleware (JWT) / cronMiddleware → Zod v4 validator → controller → Mongoose 9 → MongoDB Atlas
 ```
 
-The frontend stores the JWT and sends it on protected requests:
+### 2. Local ML Duplicate Check & Calendar Recall
+- On `POST /content` or `PUT/PATCH /content/:contentId` (when title/description changes), `embedding.util.ts` builds a local 384-d `Xenova/all-MiniLM-L6-v2` vector (controlled by `ENABLE_EMBEDDINGS`).
+- `POST /content/check-similar` evaluates normalized URL equality, cosine similarity, and token overlap (`>= 0.48`) against the user's vault.
+- `GET /events/recommendations?days=15` scores saved items against upcoming events (`personal_ics`, `festival_ics`, `manual`) using cosine similarity + whole-word keyword boosts.
 
-```text
-Authorization: Bearer <token>
-```
-
-### 2. How a protected request travels
-
-```text
-Request → router → authMiddleware → Zod validator → controller → Mongoose model → MongoDB
-                        │
-                        └─ verifies the JWT and sets req.userId
-```
-
-Every database query scopes by `userId`, ensuring users can never read, edit, or delete another user's private content, collections, or calendar events.
-
-### 3. ML Duplicate Detection & Backfill
-
-```text
-POST /api/v1/content/check-similar       { url?, title, description? }   → { hasSimilar, matches }
-POST /api/v1/content/backfill-embeddings {}                              → { processed, updated }
-```
-
-- New content automatically generates an ML vector from its title, description, and folder name.
-- `check-similar` detects normalized URL matches (`youtu.be` vs `youtube.com/watch?v=`, stripped tracking parameters) as well as hybrid semantic + keyword + folder matches.
-- Clicking **⚡ Sync ML** in the Calendar drawer backfills embeddings for older saved bookmarks.
-
-### 4. Calendar Sync & 15-Day Recall
-
-```text
-PUT  /api/v1/events/sync-settings    { calendarIcsUrl?, syncFestivals? }
-POST /api/v1/events/sync             {}
-GET  /api/v1/events/recommendations?days=15
-```
-
-- Only public `https://` `.ics` URLs are allowed (SSRF protection blocks localhost and private network ranges).
-- `syncFestivals` fetches upcoming holidays/festivals for the next 15 days and removes stale entries outside the window.
-- `getUpcomingRecommendations` runs local MiniLM similarity + keyword boosts with a word-boundary occasion check so festival links don't bleed across unrelated holidays.
-- The frontend auto-syncs quietly (with a 60-second cooldown) on dashboard load, tab focus, drawer open, and every 5 minutes while visible; offline DNS/network errors preserve cached events cleanly.
-
-### 5. Organize, bulk-delete & share collections
-
-```text
-POST   /api/v1/collections              { "title": "4th sem", "icon": "🧠", "parentId": null }
-PATCH  /api/v1/content/:contentId       { "collectionId": "<collectionId>" }
-POST   /api/v1/content/delete-many      { "ids": ["..."] }
-DELETE /api/v1/collections/:id
-```
-
-- Deleting a collection **never deletes your saved links**—its items safely move back to General Vault.
-- Sharing a collection (`POST /api/v1/collections/:id/share { share: true }`) returns an unguessable `/share/c/<hash>` link; `{ share: false }` revokes it immediately (`404` thereafter).
-- Signed-in visitors can save a shared collection (`POST /api/v1/collections/save/:shareHash`) or shared brain (`POST /api/v1/content/save-brain/:shareLink`).
+### 3. Google Drive Folder Ingestion
+- `POST /content/import/drive-folder` accepts `{ url, collectionId?, collectionTitle?, apiKey?, maxDepth? }`.
+- Uses Google Drive API v3 when an API key is supplied, or scrapes public `"Anyone with the link"` folders via Google Drive's static `embeddedfolderview` endpoint (with `/drive/folders` fallback) and nests Drive subfolders cleanly under either the chosen `collectionId` or a new root collection.
 
 ---
 
-## API reference
+## API Reference
 
-Base URL: `http://localhost:3000/api/v1`
+Base URL: `http://localhost:3000/api/v1` (plus `GET /health` at root)
 
-🔒 means the request requires `Authorization: Bearer <token>`.
+🔒 = requires `Authorization: Bearer <token>` · 🔑 = requires `x-cron-secret` (`cronMiddleware`)
 
 ### Auth
-
-| Method | Endpoint | | Description |
+| Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | `POST` | `/auth/signup` | | Create an account |
-| `POST` | `/auth/signin` | | Sign in and get a JWT |
-| `GET` | `/auth/me` | 🔒 | Get the signed-in user's profile |
+| `POST` | `/auth/signin` | | Sign in and receive a JWT |
+| `GET` | `/auth/me` | 🔒 | Get current user profile |
 
 ### Content
-
-| Method | Endpoint | | Description |
+| Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/content` | 🔒 | Save a link (auto-generates ML embedding; supports `description` & `collectionId`) |
-| `GET` | `/content` | 🔒 | List your content newest-first (supports `?collectionId=` filtering) |
+| `POST` | `/content` | 🔒 | Save a link (auto-generates ML embedding) |
+| `GET` | `/content` | 🔒 | List user content newest-first (`?collectionId=` optional) |
 | `POST` | `/content/check-similar` | 🔒 | Check for exact or semantically similar saved bookmarks |
-| `POST` | `/content/backfill-embeddings` | 🔒 | Generate ML vectors for older saved bookmarks without embeddings |
-| `PUT` / `PATCH` | `/content/:contentId` | 🔒 | Update `title`, `description`, or move `collectionId` |
-| `DELETE` | `/content/:contentId` | 🔒 | Delete a single item |
-| `POST` | `/content/delete-many` | 🔒 | Bulk delete up to 100 items `{ ids }` |
-| `GET` | `/content/preview/metadata?url=` | 🔒 | Fetch link preview metadata (with bot-challenge fallback title) |
-| `POST` | `/content/import/drive-folder` | 🔒 | Recursively import a public Google Drive folder `{ url, collectionTitle?, maxDepth? }` |
+| `POST` | `/content/backfill-embeddings` | 🔒 | Backfill ML embeddings for older bookmarks |
+| `PUT` / `PATCH` | `/content/:contentId` | 🔒 | Update `title`, `description`, `collectionId`, or `isFavourite` |
+| `DELETE` | `/content/:contentId` | 🔒 | Delete a single item and its reminders |
+| `POST` | `/content/delete-many` | 🔒 | Bulk delete up to 100 items `{ ids }` and their reminders |
+| `GET` | `/content/preview/metadata?url=` | 🔒 | Fetch link preview metadata (YouTube oEmbed + SSRF-safe HTML scrape) |
+| `POST` | `/content/import/drive-folder` | 🔒 | Recursively import a public Google Drive folder into a collection |
 | `POST` | `/content/share` | 🔒 | Enable or disable whole-brain sharing `{ share: boolean }` |
-| `POST` | `/content/save-brain/:shareLink` | 🔒 | Save someone's shared brain to your sidebar |
+| `POST` | `/content/save-brain/:shareLink` | 🔒 | Save someone's shared brain into your workspace |
 | `GET` | `/content/:shareLink` | | Public read-only view of a shared brain |
 
 ### Collections
-
-| Method | Endpoint | | Description |
+| Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | `POST` | `/collections` | 🔒 | Create a collection `{ title, icon?, parentId? }` |
 | `GET` | `/collections` | 🔒 | List your collections |
 | `PATCH` | `/collections/:id` | 🔒 | Update `title`, `icon`, or `parentId` |
-| `DELETE` | `/collections/:id` | 🔒 | Delete a collection (items return safely to General Vault) |
+| `DELETE` | `/collections/:id` | 🔒 | Recursively delete collection, subfolders, contained items, and their reminders |
 | `POST` | `/collections/:id/share` | 🔒 | Enable or revoke collection sharing `{ share: boolean }` |
 | `GET` | `/collections/share/:shareHash` | | Public read-only view of a shared collection |
-| `POST` | `/collections/save/:shareHash` | 🔒 | Save/clone a shared collection into your own vault |
+| `POST` | `/collections/save/:shareHash` | 🔒 | Clone a shared collection into your vault |
 
 ### Events & Calendar Recall
-
-| Method | Endpoint | | Description |
+| Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/events` | 🔒 | Create an upcoming event and compute its ML embedding |
-| `GET` | `/events` | 🔒 | List all events belonging to the signed-in user |
-| `GET` | `/events/recommendations` | 🔒 | Get ML bookmark suggestions for events in the next `N` days (`?days=15`) |
-| `GET` | `/events/sync-settings` | 🔒 | Check calendar sync status without exposing the raw `.ics` URL |
-| `PUT` | `/events/sync-settings` | 🔒 | Save HTTPS `.ics` URL and/or `syncFestivals` toggle and sync immediately |
-| `POST` | `/events/sync` | 🔒 | Trigger personal + festival `.ics` calendar sync (keeps cache if offline) |
-| `DELETE` | `/events/:id` | 🔒 | Delete a saved event |
+| `POST` | `/events` | 🔒 | Create a manual event and compute its ML embedding |
+| `GET` | `/events` | 🔒 | List events for the signed-in user |
+| `GET` | `/events/recommendations` | 🔒 | Get ML bookmark suggestions for the next `N` days (`?days=15`) |
+| `GET` | `/events/sync-settings` | 🔒 | Get calendar sync status (without exposing the raw `.ics` URL) |
+| `PUT` | `/events/sync-settings` | 🔒 | Save HTTPS `.ics` URL and/or `syncFestivals` toggle and sync |
+| `POST` | `/events/sync` | 🔒 | Trigger `.ics` + festival calendar sync |
+| `DELETE` | `/events/:id` | 🔒 | Delete an event |
 
-### Status codes
-
-| Code | Meaning |
-|---|---|
-| `200` / `201` | Success / created |
-| `400` | Validation error (Zod failure, bad ID, wrong type, unsafe `.ics` URL, or duplicate link) |
-| `401` | Missing or invalid JWT |
-| `404` | Resource not found or not owned by the signed-in user |
-| `409` | Conflict (e.g., moving a link into a collection that already contains it) |
-| `500` | Server error (logged server-side without leaking internals) |
-| `502` | External `.ics` feed unreachable when saving new sync settings |
+### AI Chat, Reminders, Push, Trending & Jobs
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/chat` | 🔒 | List AI chat conversations |
+| `POST` | `/chat` | 🔒 | Send a message (card-aware Gemini SSE stream) |
+| `GET` | `/chat/:id` | 🔒 | Fetch a conversation by ID |
+| `DELETE` | `/chat/:id` | 🔒 | Delete a conversation |
+| `GET` | `/reminders` | 🔒 | List scheduled reminders |
+| `POST` | `/reminders` | 🔒 | Create or update a reminder for a card |
+| `DELETE` | `/reminders/:id` | 🔒 | Cancel a reminder |
+| `GET` | `/notifications/vapid-public-key` | | Get VAPID public key for Web Push subscription |
+| `POST` | `/notifications/subscribe` | 🔒 | Save browser push subscription |
+| `DELETE` | `/notifications/unsubscribe` | 🔒 | Remove push subscription |
+| `POST` | `/notifications/test` | 🔒 | Send a test push notification |
+| `GET` | `/trending` | | Fetch trending DEV.to articles |
+| `POST` | `/jobs/reminders` | 🔑 | Process due reminders and dispatch Web Push notifications |
+| `POST` | `/jobs/inactivity` | 🔑 | Dispatch inactivity re-engagement notifications |
 
 ---
 
-## Project structure
+## Project Structure
 
 ```text
 Memora/
 ├── memora-backend/                        Express 5 + TypeScript + MongoDB API
 │   └── src/
 │       ├── server.ts                      Connects to MongoDB and starts HTTP server
-│       ├── app.ts                         CORS, JSON middleware, and v1 route mounting
+│       ├── app.ts                         CORS, JSON, /health, and v1 route mounting
 │       ├── config/db.config.ts            Mongoose connection
-│       ├── middlewares/auth.middleware.ts Verifies JWT and attaches req.userId
-│       ├── models/                        user, content, collection, event, link, tags
-│       ├── validators/                    Zod v4 schemas (auth, content, collection, event)
-│       ├── modules/
-│       │   ├── auth/                      signup, signin, me
-│       │   ├── content/                   CRUD, bulk delete, ML similarity, Drive import, previews, sharing
-│       │   ├── collection/                nested CRUD, share, save shared collection
-│       │   └── event/                     events CRUD, .ics sync, 15-day ML recommendations
-│       └── utils/                         embedding, icsParser, googleDrive, hashingLink, validateLink
+│       ├── middlewares/                   auth.middleware, cron.middleware
+│       ├── models/                        user, content, collection, event, reminder, conversation, pushSubscription, link, tags
+│       ├── validators/                    Zod v4 schemas (auth, content, collection, event, chat, reminder, notification)
+│       ├── modules/                       auth, content, collection, event, chat, reminder, notification, trending, job
+│       └── utils/                         embedding, gemini, googleDrive, icsParser, push, safeUrl, hashingLink, validateLink, istTime, keepAlive
 │
-├── memora-frontend/memora-fe/             React 19 + TypeScript + Vite + Tailwind CSS 4
+├── memora-frontend/memora-fe/             React 19 + TypeScript + Vite 8 + Tailwind CSS 4
+│   ├── public/sw.js                       Service worker for background Web Push alerts
 │   └── src/
-│       ├── App.tsx                        Routes (/, /signup, /signin, /dashboard, /share/...)
+│       ├── App.tsx                        Routes (/, /signup, /signin, /dashboard, /trending, /share/...)
 │       ├── config.ts                      BACKEND_URL configuration
-│       ├── pages/                         landing, signup, signin, dashboard, sharedPage, sharedCollectionPage
+│       ├── pages/                         landing, signup, signin, dashboard, trending, sharedPage, sharedCollectionPage
 │       ├── components/
-│       │   ├── ui/                        TopBar, Sidebar, SidebarPreview, Card, EventsDrawer, modals, Toast
-│       │   └── collections/               CollectionsHub, FolderTreeDrawer, CollectionModal, ShareCollectionModal
-│       ├── hooks/                         useContent, useCollections, useEvents
-│       └── types/                         content, collection
+│       │   ├── ui/                        TopBar, Sidebar, SidebarPreview, Card, EventsDrawer, ReminderPicker, NotificationSettings, CreateContentModal, Toast
+│       │   ├── chat/                      ChatPage, ChatMarkdown
+│       │   └── collections/               CollectionsHub, FolderTreeDrawer, CollectionModal, ShareCollectionModal, CollectionIcon
+│       ├── hooks/                         useContent, useCollections, useEvents, useChat, useReminders, usePushNotifications, useTrending
+│       └── types/                         content, collection, chat, reminder
 │
 └── memora-extension/                      Manifest V3 Chrome / Brave extension
     ├── manifest.json                      Extension permissions and popup config
-    ├── background.js                      Service worker communicating with local Memora API
-    ├── content.js                         Reads page metadata and cleans tab/search suffixes
-    └── popup/                             Sign in, live duplicate check, and 1-click save UI
+    ├── background.js                      Service worker communicating with local Memora API & SPA URL notifications
+    ├── content.js                         Page/Instagram caption extraction & floating Shadow DOM recall toast
+    ├── icons/                             16, 32, 48, 128 px extension icons
+    └── popup/                             Sign in, live duplicate check, collection picker, and 1-click save UI
 ```
 
 ---
 
-## Tech stack
+## Tech Stack
 
 | Layer | Tools |
 |---|---|
-| **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, Axios |
-| **Backend** | Node.js, Express 5, TypeScript, Zod 4, tsx |
-| **ML / NLP** | `@huggingface/transformers` (`Xenova/all-MiniLM-L6-v2` local embeddings) |
+| **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, Axios, `react-markdown`, `remark-gfm`, Service Worker (`sw.js`) |
+| **Backend** | Node.js, Express 5, TypeScript, Zod 4, `tsx`, `web-push` |
+| **ML & AI** | `@huggingface/transformers` (`Xenova/all-MiniLM-L6-v2` 384-d local embeddings), Google Gemini API (SSE streaming) |
 | **Database** | MongoDB (Atlas) with Mongoose 9 |
-| **Extension** | Chrome / Brave Manifest V3 |
+| **Extension** | Chrome / Brave Manifest V3 (Shadow DOM floating toast + popup) |
 | **Auth** | `bcrypt` (password hashing), `jsonwebtoken` (JWT) |
 
 ---
 
-## Getting started
+## Getting Started
 
 ### Prerequisites
 
@@ -325,6 +276,15 @@ Create `memora-backend/.env`:
 MONGO_URI=mongodb+srv://<user>:<password>@<cluster>/<database>
 PORT=3000
 JWT_SECRET=<any long random string>
+
+# Optional ML / AI / Push / Cron features
+ENABLE_EMBEDDINGS=true
+GEMINI_API_KEY=<your gemini api key>
+GEMINI_MODEL=<gemini model name>
+VAPID_PUBLIC_KEY=<web-push vapid public key>
+VAPID_PRIVATE_KEY=<web-push vapid private key>
+VAPID_SUBJECT=mailto:you@example.com
+CRON_SECRET=<secret header for /api/v1/jobs/*>
 ```
 
 Start the API server (`http://localhost:3000`):
@@ -333,7 +293,7 @@ Start the API server (`http://localhost:3000`):
 npm run dev
 ```
 
-*(Note: Keep `PORT=3000` to match `BACKEND_URL` in `memora-frontend/memora-fe/src/config.ts`.)*
+*(Keep `PORT=3000` to match `BACKEND_URL` in `memora-frontend/memora-fe/src/config.ts` and `memora-extension/`.)*
 
 ### 2. Frontend
 
@@ -349,4 +309,4 @@ Open `http://localhost:5173`.
 
 1. Open `chrome://extensions` or `brave://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select the `memora-extension/` folder.
-3. Click the **Memora** extension icon, sign in with your Memora account, and browse normally—it will automatically check for duplicate/similar bookmarks and let you save pages in one click.
+3. Click the **Memora** extension icon, sign in with your Memora account, and browse normally—Memora checks for related saved bookmarks automatically (including on Instagram/YouTube SPAs), pops up a floating card when matches exist, and lets you save pages in one click.
