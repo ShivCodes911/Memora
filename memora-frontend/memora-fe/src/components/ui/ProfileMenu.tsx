@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { UserIcon } from "../../icons/userIcon";
 import { CrossIcon } from "../../icons/crossIcon";
 import { BACKEND_URL } from "../../config";
+import { unsubscribeThisBrowser } from "../../hooks/usePushNotifications";
 
 interface User{
     _id:string;
@@ -46,7 +47,9 @@ export function ProfileMenu(){
         }
     },[]);
 
-    function logout(){
+    async function logout(){
+        // stop pushes for this browser before the token is gone
+        await unsubscribeThisBrowser().catch(()=>{});
         localStorage.removeItem("token");
         navigate("/signin");
     }

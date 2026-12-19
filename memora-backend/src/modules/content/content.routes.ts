@@ -3,6 +3,8 @@ import { authMiddleware } from "../../middlewares/auth.middleware.js";
 
 import { 
     addContent, 
+    backfillEmbeddings,
+    checkSimilarContent,
     deleteContent, 
     deleteManyContent, 
     fetchContent, 
@@ -18,6 +20,8 @@ const router=express.Router();
 
 router.post("/",authMiddleware,addContent);
 router.get("/",authMiddleware,fetchContent);
+router.post("/check-similar",authMiddleware,checkSimilarContent);
+router.post("/backfill-embeddings",authMiddleware,backfillEmbeddings);
 router.put("/:contentId",authMiddleware,updateContent);
 router.patch("/:contentId",authMiddleware,updateContent);
 router.get("/preview/metadata",authMiddleware,fetchMetadata);

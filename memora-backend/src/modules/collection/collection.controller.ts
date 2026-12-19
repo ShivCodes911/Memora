@@ -2,6 +2,7 @@ import type {Request,Response} from "express";
 import mongoose from "mongoose";
 import collectionModel from "../../models/collection.model.js";
 import contentModel from "../../models/content.model.js";
+import reminderModel from "../../models/reminder.model.js";
 import { hash } from "../../utils/hashingLink.util.js";
 import userModel from "../../models/user.model.js";
 import { createCollectionSchema, updateCollectionSchema } from "../../validators/collection.validator.js";
@@ -161,24 +162,36 @@ export const deleteCollection=async(req:Request,res:Response)=>{
             })
         };
 
-        // links this user already has in "All content"
-        const linksInAllContent=await contentModel.distinct("link",{userId,collectionId:null});
+        // collect this collection and all nested subfolders
+        const rootId=collection._id.toString();
+        const userCollections=await collectionModel.find({userId}).select("_id parentId");
+        const subtreeSet=new Set<string>([rootId]);
+        const queue:string[]=[rootId];
+        while(queue.length>0){
+            const currentId=queue.shift();
+            if(!currentId) continue;
+            for(const col of userCollections){
+                const childId=col._id.toString();
+                if(col.parentId && col.parentId.toString()===currentId && !subtreeSet.has(childId)){
+                    subtreeSet.add(childId);
+                    queue.push(childId);
+                };
+            };
+        };
+        const subtreeIds=Array.from(subtreeSet);
 
-        // same link is already in "All content", so these copies are duplicates.
-        // they must go first, or the move below breaks the unique index (11000)
-        await contentModel.deleteMany({
-            userId,
-            collectionId:id,
-            link:{$in:linksInAllContent}
-        });
+        // find all items inside this collection and its subfolders so we can clean up their reminders too
+        const itemsToDelete=await contentModel
+            .find({userId,collectionId:{$in:subtreeIds}})
+            .select("_id");
+        const contentIdsToDelete=itemsToDelete.map((item)=>item._id);
 
-        // move the remaining notes back to "All content"
-        await contentModel.updateMany(
-            {collectionId:id,userId},
-            {$set:{collectionId:null}}
-        );
+        if(contentIdsToDelete.length>0){
+            await reminderModel.deleteMany({contentId:{$in:contentIdsToDelete},userId});
+            await contentModel.deleteMany({_id:{$in:contentIdsToDelete},userId});
+        };
 
-        await collectionModel.deleteOne({_id:id,userId});
+        await collectionModel.deleteMany({_id:{$in:subtreeIds},userId});
 
         return res.status(200).json({
             message:"Collection deleted Successfully"

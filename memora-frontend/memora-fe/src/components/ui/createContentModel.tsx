@@ -6,6 +6,13 @@ import type { ContentType } from "../../types/content";
 import type { Collection } from "../../types/collection";
 import { YoutubeIcon } from "../../icons/youtube";
 import { PdfIcon } from "../../icons/pdfIcon";
+import { CollectionIcon } from "../collections/CollectionIcon";
+
+export interface ContentPrefill {
+    link: string;
+    title: string;
+    type: ContentType;
+}
 
 interface ContentModalProps {
     open: boolean;
@@ -14,6 +21,8 @@ interface ContentModalProps {
     onSuccess?: (message?: string, collection?: Collection) => void;
     collections?: Collection[];
     defaultCollectionId?: string | null;
+    onSetReminder?: (contentId: string, days: number, note: string) => Promise<void>;
+    prefill?: ContentPrefill | null;   // Trending: open with the link/title already filled in
 }
 
 interface LinkMetadata {
@@ -22,6 +31,15 @@ interface LinkMetadata {
     image: string;
     favicon: string;
     domain: string;
+}
+
+interface SimilarMatch {
+    _id: string;
+    title: string;
+    link: string;
+    type: string;
+    similarity: number;
+    matchReason: "exact_url" | "semantic";
 }
 
 const TYPES: { label: string; value: ContentType; renderIcon: () => React.ReactNode }[] = [
@@ -50,6 +68,24 @@ const TYPES: { label: string; value: ContentType; renderIcon: () => React.ReactN
         </svg>
     ) },
     { label: "PDF Doc", value: "pdf", renderIcon: () => <PdfIcon className="w-4 h-4 text-red-500" /> },
+    { label: "Reddit Post", value: "reddit", renderIcon: () => (
+        <img
+            width="50"
+            height="50"
+            src="https://img.icons8.com/ios/50/reddit.png"
+            alt="reddit"
+            className="w-4 h-4 object-contain dark:invert opacity-90"
+        />
+    ) },
+    { label: "Instagram", value: "instagram", renderIcon: () => (
+        <img
+            width="50"
+            height="50"
+            src="https://img.icons8.com/ios/50/instagram-new.png"
+            alt="instagram"
+            className="w-4 h-4 object-contain dark:invert opacity-90"
+        />
+    ) },
 ];
 
 function isValidUrl(str: string): boolean {
@@ -71,6 +107,183 @@ export function isDriveFolderUrl(urlStr: string): boolean {
     );
 }
 
+function CollectionSelect({
+    collections,
+    value,
+    onChange,
+    emptyLabel,
+    focusClass = "focus:border-purple-500",
+}: {
+    collections: Collection[];
+    value: string | null;
+    onChange: (id: string | null) => void;
+    emptyLabel: string;
+    focusClass?: string;
+}) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement | null>(null);
+    const selected = collections.find((c) => c._id === value) || null;
+
+    useEffect(() => {
+        if (!open) return;
+        const handleOutside = (e: MouseEvent) => {
+            if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleOutside);
+        return () => document.removeEventListener("mousedown", handleOutside);
+    }, [open]);
+
+    return (
+        <div className="relative" ref={ref}>
+            <button
+                type="button"
+                onClick={() => setOpen((prev) => !prev)}
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-xs sm:text-sm ${focusClass} outline-none transition-all cursor-pointer`}
+            >
+                <span className="flex items-center gap-2 min-w-0">
+                    {selected ? (
+                        <>
+                            <CollectionIcon icon={selected.icon} className="w-4 h-4 shrink-0" />
+                            <span className="truncate font-medium">{selected.title}</span>
+                        </>
+                    ) : (
+                        <span className="truncate">{emptyLabel}</span>
+                    )}
+                </span>
+                <svg className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
+
+            {open && (
+                <div className="absolute top-full left-0 right-0 mt-1.5 p-1 bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 rounded-xl shadow-xl z-50 max-h-52 overflow-y-auto">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            onChange(null);
+                            setOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm text-left transition-colors cursor-pointer ${
+                            !selected
+                                ? "bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400 font-medium"
+                                : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                        }`}
+                    >
+                        <span className="truncate">{emptyLabel}</span>
+                    </button>
+                    {collections.map((c) => (
+                        <button
+                            key={c._id}
+                            type="button"
+                            onClick={() => {
+                                onChange(c._id);
+                                setOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm text-left transition-colors cursor-pointer ${
+                                selected?._id === c._id
+                                    ? "bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400 font-medium"
+                                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                            }`}
+                        >
+                            <CollectionIcon icon={c.icon} className="w-4 h-4 shrink-0" />
+                            <span className="truncate">{c.title}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+const REMINDER_OPTIONS: { value: number; label: string }[] = [
+    { value: 0, label: "No reminder" },
+    { value: 1, label: "Tomorrow" },
+    { value: 3, label: "In 3 days" },
+    { value: 7, label: "In 1 week" },
+    { value: 30, label: "In 1 month" },
+];
+
+function ReminderClockIcon() {
+    return (
+        <img
+            width="16"
+            height="16"
+            src="https://img.icons8.com/sf-black-filled/64/clock.png"
+            alt="clock"
+            className="w-4 h-4 object-contain shrink-0 dark:invert opacity-80 dark:opacity-90"
+        />
+    );
+}
+
+function ReminderSelect({
+    value,
+    onChange,
+}: {
+    value: number;
+    onChange: (days: number) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement | null>(null);
+    const selected = REMINDER_OPTIONS.find((opt) => opt.value === value) ?? {
+        value: 0,
+        label: "No reminder",
+    };
+
+    useEffect(() => {
+        if (!open) return;
+        const handleOutside = (e: MouseEvent) => {
+            if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleOutside);
+        return () => document.removeEventListener("mousedown", handleOutside);
+    }, [open]);
+
+    return (
+        <div className="relative" ref={ref}>
+            <button
+                type="button"
+                onClick={() => setOpen((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 outline-none transition-all cursor-pointer"
+            >
+                <span className="flex items-center gap-2 min-w-0">
+                    {selected.value > 0 && <ReminderClockIcon />}
+                    <span className="truncate">{selected.label}</span>
+                </span>
+                <svg className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
+
+            {open && (
+                <div className="absolute bottom-full left-0 right-0 mb-1.5 p-1 bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 rounded-xl shadow-xl z-50">
+                    {REMINDER_OPTIONS.map((opt) => (
+                        <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => {
+                                onChange(opt.value);
+                                setOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-left transition-colors cursor-pointer ${
+                                value === opt.value
+                                    ? "bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400 font-medium"
+                                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                            }`}
+                        >
+                            {opt.value > 0 && <ReminderClockIcon />}
+                            <span>{opt.label}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
 export function CreateContentModal({ 
     open, 
     onClose, 
@@ -78,6 +291,8 @@ export function CreateContentModal({
     onSuccess,
     collections = [],
     defaultCollectionId = null,
+    onSetReminder,
+    prefill = null,
 }: ContentModalProps) {
     const titleRef = useRef<HTMLInputElement | null>(null);
     const linkRef = useRef<HTMLInputElement | null>(null);
@@ -95,6 +310,10 @@ export function CreateContentModal({
     const [detectedTypeLabel, setDetectedTypeLabel] = useState<string | null>(null);
     const [isLinkValid, setIsLinkValid] = useState<boolean | null>(null);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const dropdownRef = useRef<HTMLDivElement | null>(null);
+    const [similarMatches, setSimilarMatches] = useState<SimilarMatch[]>([]);
+    const [checkingSimilar, setCheckingSimilar] = useState(false);
+    const similarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Google Drive Folder specific state
     const [isDriveFolder, setIsDriveFolder] = useState(false);
@@ -102,6 +321,8 @@ export function CreateContentModal({
     const [driveApiKey, setDriveApiKey] = useState("");
     const [showApiKeyInput, setShowApiKeyInput] = useState(false);
     const [recursiveSubfolders, setRecursiveSubfolders] = useState(true);
+    // optional reminder for the new card (0 = none)
+    const [remindInDays, setRemindInDays] = useState(0);
 
     // Reset state when modal opens/closes
     useEffect(() => {
@@ -116,13 +337,75 @@ export function CreateContentModal({
             setIsLinkValid(null);
             setError(null);
             setIsDropdownOpen(false);
+            setSimilarMatches([]);
+            setCheckingSimilar(false);
             setIsDriveFolder(false);
             setCustomDriveTitle("");
             setDriveApiKey("");
             setShowApiKeyInput(false);
             setRecursiveSubfolders(true);
+            setRemindInDays(0);
+
+            if (prefill) {
+                // the link box is uncontrolled (ref), so set its value directly
+                if (linkRef.current) linkRef.current.value = prefill.link;
+                setTitleText(prefill.title.slice(0, 200));
+                setType(prefill.type);
+                setIsLinkValid(true);
+            }
         }
-    }, [open, defaultCollectionId]);
+    }, [open, defaultCollectionId, prefill]);
+
+    // close the type dropdown when clicking anywhere outside it
+    useEffect(() => {
+        if (!isDropdownOpen) return;
+        const handleClickOutside = (e: MouseEvent) => {
+            if (dropdownRef.current && e.target instanceof Node && !dropdownRef.current.contains(e.target)) {
+                setIsDropdownOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [isDropdownOpen]);
+
+    // Debounced ML similarity check against user's existing vault
+    useEffect(() => {
+        if (!open || isDriveFolder) {
+            setSimilarMatches([]);
+            return;
+        }
+        const trimmedTitle = titleText.trim();
+        if (trimmedTitle.length < 4) {
+            setSimilarMatches([]);
+            return;
+        }
+
+        if (similarTimerRef.current) clearTimeout(similarTimerRef.current);
+        similarTimerRef.current = setTimeout(async () => {
+            try {
+                setCheckingSimilar(true);
+                const url = linkRef.current?.value?.trim() || "";
+                const res = await axios.post(
+                    `${BACKEND_URL}/api/v1/content/check-similar`,
+                    { url: url || undefined, title: trimmedTitle, description: descText.trim() },
+                    {
+                        headers: {
+                            Authorization: `Bearer ${localStorage.getItem("token")}`
+                        }
+                    }
+                );
+                setSimilarMatches(res.data?.matches || []);
+            } catch {
+                // Silent fallback so saving never blocks if ML check fails
+            } finally {
+                setCheckingSimilar(false);
+            }
+        }, 650);
+
+        return () => {
+            if (similarTimerRef.current) clearTimeout(similarTimerRef.current);
+        };
+    }, [open, isDriveFolder, titleText, descText]);
 
     const fetchMetadata = useCallback(async (url: string) => {
         if (!isValidUrl(url) || isDriveFolderUrl(url)) return;
@@ -208,6 +491,12 @@ export function CreateContentModal({
         } else if (val.includes("x.com") || val.includes("twitter.com")) {
             setType("twitter");
             setDetectedTypeLabel("Twitter / X");
+        } else if (val.includes("reddit.com") || val.includes("redd.it")) {
+            setType("reddit");
+            setDetectedTypeLabel("Reddit Post");
+        } else if (val.includes("instagram.com")) {
+            setType("instagram");
+            setDetectedTypeLabel("Instagram");
         } else if (isValidUrl(rawVal)) {
             setType("article");
             setDetectedTypeLabel("Article / Web Page");
@@ -251,7 +540,8 @@ export function CreateContentModal({
                     `${BACKEND_URL}/api/v1/content/import/drive-folder`,
                     {
                         url: link,
-                        collectionTitle: customDriveTitle.trim() || undefined,
+                        collectionId: selectedCollectionId || undefined,
+                        collectionTitle: !selectedCollectionId ? (customDriveTitle.trim() || undefined) : undefined,
                         apiKey: driveApiKey.trim() || undefined,
                         maxDepth: recursiveSubfolders ? 2 : 0
                     },
@@ -281,7 +571,7 @@ export function CreateContentModal({
 
         try {
             setLoading(true);
-            await axios.post(
+            const response = await axios.post(
                 `${BACKEND_URL}/api/v1/content`,
                 { link, type, title, description, collectionId: selectedCollectionId || null },
                 {
@@ -291,7 +581,19 @@ export function CreateContentModal({
                 }
             );
 
-            if (onSuccess) onSuccess("Memory saved successfully! ✨");
+            // optional reminder: the card is already saved, so a failure here must not lose it
+            let successMsg = "Memory saved successfully! ✨";
+            const newContentId: string | undefined = response.data?.content?._id;
+            if (remindInDays > 0 && newContentId && onSetReminder) {
+                try {
+                    await onSetReminder(newContentId, remindInDays, "");
+                    successMsg = "Memory saved with a reminder ⏰";
+                } catch {
+                    successMsg = "Memory saved, but the reminder couldn't be set";
+                }
+            }
+
+            if (onSuccess) onSuccess(successMsg);
             onClose();
         } catch (err: any) {
             if (err?.response?.status === 409) {
@@ -436,18 +738,35 @@ export function CreateContentModal({
                             </div>
 
                             <div className="pt-1 border-t border-blue-500/15 dark:border-blue-400/15 flex flex-col gap-3">
-                                <div>
-                                    <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block mb-1">
-                                        Collection Name <span className="font-normal lowercase text-gray-400">(optional - auto-detected from Drive if blank)</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={customDriveTitle}
-                                        onChange={(e) => setCustomDriveTitle(e.target.value)}
-                                        placeholder="e.g. Distributed Systems Notes 2026"
-                                        className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-xs text-gray-900 dark:text-white outline-none focus:border-blue-500 transition-all placeholder:text-gray-400"
-                                    />
-                                </div>
+                                {collections && collections.length > 0 && (
+                                    <div>
+                                        <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block mb-1">
+                                            Import Into
+                                        </label>
+                                        <CollectionSelect
+                                            collections={collections}
+                                            value={selectedCollectionId}
+                                            onChange={setSelectedCollectionId}
+                                            emptyLabel="✨ Create new collection (from Drive folder)"
+                                            focusClass="focus:border-blue-500"
+                                        />
+                                    </div>
+                                )}
+
+                                {!selectedCollectionId && (
+                                    <div>
+                                        <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block mb-1">
+                                            Collection Name <span className="font-normal lowercase text-gray-400">(optional - auto-detected from Drive if blank)</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={customDriveTitle}
+                                            onChange={(e) => setCustomDriveTitle(e.target.value)}
+                                            placeholder="e.g. Distributed Systems Notes 2026"
+                                            className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-xs text-gray-900 dark:text-white outline-none focus:border-blue-500 transition-all placeholder:text-gray-400"
+                                        />
+                                    </div>
+                                )}
 
                                 <div className="flex items-center justify-between gap-4">
                                     <label className="flex items-center gap-2.5 cursor-pointer text-xs text-gray-700 dark:text-gray-300 select-none">
@@ -492,7 +811,7 @@ export function CreateContentModal({
                                 <label className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block mb-2">
                                     Select Type
                                 </label>
-                                <div className="relative">
+                                <div className="relative" ref={dropdownRef}>
                                     <button
                                         type="button"
                                         onClick={() => setIsDropdownOpen(!isDropdownOpen)}
@@ -570,24 +889,50 @@ export function CreateContentModal({
                                 </div>
                             )}
 
+                            {/* Smart ML Similarity Alert */}
+                            {(checkingSimilar || similarMatches.length > 0) && (
+                                <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/80 dark:bg-amber-500/10 p-3 flex flex-col gap-2 animate-in fade-in duration-200">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                                            <span>✨</span>
+                                            <span>
+                                                {checkingSimilar
+                                                    ? "Checking vault for similar bookmarks..."
+                                                    : `Already saved ${similarMatches.length} similar ${similarMatches.length === 1 ? "memory" : "memories"}`}
+                                            </span>
+                                        </span>
+                                    </div>
+                                    {similarMatches.map((m) => (
+                                        <a
+                                            key={m._id}
+                                            href={m.link}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-black/30 border border-amber-200/70 dark:border-white/10 hover:border-purple-400 transition-colors"
+                                        >
+                                            <span className="text-xs font-medium text-gray-800 dark:text-gray-200 truncate">
+                                                {m.title}
+                                            </span>
+                                            <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-700 dark:text-purple-300 shrink-0">
+                                                {m.matchReason === "exact_url" ? "Exact Link" : `${Math.round(m.similarity * 100)}% match`}
+                                            </span>
+                                        </a>
+                                    ))}
+                                </div>
+                            )}
+
                             {/* Collection Selector */}
                             {collections && collections.length > 0 && (
                                 <div>
                                     <label className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block mb-1.5">
                                         Collection <span className="font-normal lowercase">(optional folder)</span>
                                     </label>
-                                    <select
-                                        value={selectedCollectionId || ""}
-                                        onChange={(e) => setSelectedCollectionId(e.target.value || null)}
-                                        className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 outline-none transition-all cursor-pointer"
-                                    >
-                                        <option value="">📁 General Vault (No Collection)</option>
-                                        {collections.map((c) => (
-                                            <option key={c._id} value={c._id}>
-                                                {c.icon || "📁"} {c.title}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    <CollectionSelect
+                                        collections={collections}
+                                        value={selectedCollectionId}
+                                        onChange={setSelectedCollectionId}
+                                        emptyLabel="🏠 Home (no collection)"
+                                    />
                                 </div>
                             )}
 
@@ -639,6 +984,19 @@ export function CreateContentModal({
                                         onChange={(e) => setDescText(e.target.value)}
                                         placeholder="Add your thoughts or summary here..."
                                         className="w-full px-4 py-3 rounded-xl bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-sm focus:border-purple-500 dark:focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 dark:focus:ring-purple-500/20 outline-none transition-all resize-none placeholder:text-gray-400 dark:placeholder:text-gray-600"
+                                    />
+                                </div>
+                            )}
+
+                            {/* Reminder (optional) */}
+                            {onSetReminder && (
+                                <div>
+                                    <label className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block mb-1.5">
+                                        Remind me <span className="font-normal lowercase">(optional, at 12:00 PM)</span>
+                                    </label>
+                                    <ReminderSelect
+                                        value={remindInDays}
+                                        onChange={setRemindInDays}
                                     />
                                 </div>
                             )}

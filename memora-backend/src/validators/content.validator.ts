@@ -24,6 +24,10 @@ export const importDriveFolderSchema=z.object({
     url:z.string({error:"Google Drive folder URL is required"})
         .trim()
         .min(1,{error:"Google Drive folder URL is required"}),
+    collectionId:z.string({error:"Enter valid CollectionID"})
+        .refine((id)=>mongoose.isValidObjectId(id),{error:"Enter valid CollectionID"})
+        .nullable()
+        .optional(),
     collectionTitle:z.string()
         .trim()
         .max(200,{error:"Collection title must be at most 200 characters"})
@@ -48,5 +52,18 @@ export const deleteManyContentSchema=z.object({
     )
         .min(1,{error:"Select at least one note"})
         .max(100,{error:"You can delete at most 100 notes at once"})
+},{error:"Request body must be a JSON object"});
+
+// checkSimilarContent: incoming page metadata from browser extension or add modal
+export const checkSimilarSchema=z.object({
+    url:z.string().trim().max(2000,{error:"URL is too long"}).optional(),
+    title:z.string({error:"Title is required"})
+        .trim()
+        .min(1,{error:"Title is required"})
+        .max(300,{error:"Title must be at most 300 characters"}),
+    description:z.string({error:"Description must be text"})
+        .trim()
+        .max(5000,{error:"Description must be at most 5000 characters"})
+        .default("")
 },{error:"Request body must be a JSON object"});
 

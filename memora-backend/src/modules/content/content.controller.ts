@@ -6,9 +6,12 @@ import type{Request,Response} from "express";
 import linkModel from "../../models/link.model.js";
 import { hash } from "../../utils/hashingLink.util.js";
 import { toWebLink } from "../../utils/validateLink.util.js";
-import { addContentSchema, deleteManyContentSchema, importDriveFolderSchema } from "../../validators/content.validator.js";
+import { addContentSchema, checkSimilarSchema, deleteManyContentSchema, importDriveFolderSchema } from "../../validators/content.validator.js";
 import userModel from "../../models/user.model.js";
+import reminderModel from "../../models/reminder.model.js";
 import { extractDriveFolderId, fetchDriveFolderFiles } from "../../utils/googleDrive.util.js";
+import { buildEmbeddingText, cosineSimilarity, generateEmbedding, normalizeUrlForMatch } from "../../utils/embedding.util.js";
+import { safeFetch } from "../../utils/safeUrl.util.js";
 
 export const addContent=async(req:Request,res:Response)=>{
     try {
@@ -73,11 +76,19 @@ export const addContent=async(req:Request,res:Response)=>{
             resolvedType = "pdf";
         }
 
+        let embedding:number[]=[];
+        try {
+            embedding=await generateEmbedding(buildEmbeddingText(title,description));
+        } catch (embErr) {
+            console.error("addContent embedding failed",embErr);
+        };
+
         const content = await contentModel.create({
             link: webLink,
             type: resolvedType,
             title,
             description,
+            embedding,
             userId,
             collectionId
         });
@@ -104,7 +115,7 @@ export const updateContent=async(req:Request,res:Response)=>{
     try {
         const userId=req.userId;
         const contentId=req.params.contentId;
-        const {title,description,collectionId}=req.body;
+        const {title,description,collectionId,isFavourite}=req.body;
 
         if(!userId){
             return res.status(401).json({
@@ -119,7 +130,7 @@ export const updateContent=async(req:Request,res:Response)=>{
         };
 
         // only the fields that are sent go in here
-        const update:{title?:string; description?:string; collectionId?:string|null}={};
+        const update:{title?:string; description?:string; collectionId?:string|null; isFavourite?:boolean; embedding?:number[]}={};
 
         if(title!==undefined){
             if(typeof title!=="string" || !title.trim()){
@@ -159,10 +170,35 @@ export const updateContent=async(req:Request,res:Response)=>{
             update.collectionId=collectionId;
         };
 
+        if(isFavourite!==undefined){
+            if(typeof isFavourite!=="boolean"){
+                return res.status(400).json({
+                    message:"isFavourite must be true or false"
+                })
+            };
+            update.isFavourite=isFavourite;
+        };
+
         if(Object.keys(update).length===0){
             return res.status(400).json({
                 message:"Nothing to update"
             })
+        };
+
+        if(update.title!==undefined || update.description!==undefined){
+            const existing=await contentModel.findOne({_id:contentId,userId}).select("title description");
+            if(!existing){
+                return res.status(404).json({
+                    message:"content not found"
+                })
+            };
+            try {
+                const nextTitle=update.title ?? existing.title;
+                const nextDesc=update.description ?? existing.description;
+                update.embedding=await generateEmbedding(buildEmbeddingText(nextTitle,nextDesc));
+            } catch (embErr) {
+                console.error("updateContent embedding failed",embErr);
+            };
         };
 
         const content=await contentModel.findOneAndUpdate(
@@ -220,8 +256,8 @@ export const fetchContent=async(req:Request,res:Response)=>{
             filter.collectionId=collectionId;
         };
 
-        // oldest first (sort kept from rohit's PR #3)
-        const content=await contentModel.find(filter).sort({ _id: 1 }).populate("userId","username");
+        // newest first so newly added items appear at the top
+        const content=await contentModel.find(filter).sort({ _id: -1 }).populate("userId","username");
 
         return res.status(200).json({
             message:"Here is your content",
@@ -264,6 +300,9 @@ export const deleteContent=async(req:Request,res:Response)=>{
                 message:"content not found"
             })
         }
+
+        // the note is gone, so its reminders must not fire
+        await reminderModel.deleteMany({contentId,userId});
 
 
         return res.status(200).json({
@@ -389,7 +428,7 @@ export const fetchSharedContent=async(req:Request,res:Response)=>{
             const content = await contentModel.find({
                 userId: link.userId,
                 type: { $ne: "shared_brain" }
-            }).sort({ _id: 1 }).select(" link type title description");
+            }).sort({ _id: -1 }).select(" link type title description");
           
            
       return res.status(200).json({
@@ -443,6 +482,8 @@ export const deleteManyContent=async(req:Request,res:Response)=>{
             })
         };
 
+        await reminderModel.deleteMany({contentId:{$in:ids},userId});
+
         return res.status(200).json({
             message:"Notes deleted Successfully",
             deletedCount:result.deletedCount
@@ -458,12 +499,44 @@ export const deleteManyContent=async(req:Request,res:Response)=>{
 
 // from here rohit PR logic begins
 
+// decodeURIComponent throws on a broken "%" like "%ZZ", so fall back to the raw text
+const safeDecode=(text:string):string=>{
+    try {
+        return decodeURIComponent(text);
+    } catch {
+        return text;
+    }
+};
+
+// youtube's official oEmbed: small json with the video title, channel and thumbnail, null if it fails
+async function fetchYouTubeOembed(videoUrl:string):Promise<{title:string; author:string; thumbnail:string}|null>{
+    try {
+        const response=await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(videoUrl)}`,{signal:AbortSignal.timeout(5000)});
+        if(!response.ok){
+            return null;
+        };
+        // outside data: check every field before using it
+        const data:unknown=await response.json();
+        if(typeof data!=="object" || data===null || !("title" in data) || typeof data.title!=="string"){
+            return null;
+        };
+        const author="author_name" in data && typeof data.author_name==="string" ? data.author_name : "";
+        const thumbnail="thumbnail_url" in data && typeof data.thumbnail_url==="string" ? data.thumbnail_url : "";
+        return {title:data.title,author,thumbnail};
+    } catch {
+        return null;
+    }
+};
+
 export const fetchMetadata = async (req: Request, res: Response) => {
     try {
-        const urlStr = req.query.url as string;
-        if (!urlStr) {
-            return res.status(400).json({ message: "URL is required" });
-        }
+        const urlStr=req.query.url;
+        // ?url=a&url=b arrives as an array, so check the type
+        if(typeof urlStr!=="string" || !urlStr.trim()){
+            return res.status(400).json({
+                message:"URL is required"
+            })
+        };
 
         const targetUrl = urlStr.startsWith("http") ? urlStr : `https://${urlStr}`;
         const parsedUrl = new URL(targetUrl);
@@ -485,7 +558,7 @@ export const fetchMetadata = async (req: Request, res: Response) => {
         const isGoogleDriveDoc = parsedUrl.hostname.includes("drive.google.com") || parsedUrl.hostname.includes("docs.google.com");
 
         if (isPdfUrl || isGoogleDriveDoc) {
-            let cleanName = lastSegment ? decodeURIComponent(lastSegment) : `PDF Document (${parsedUrl.hostname})`;
+            let cleanName = lastSegment ? safeDecode(lastSegment) : `PDF Document (${parsedUrl.hostname})`;
             let driveImage = "";
 
             if (isGoogleDriveDoc) {
@@ -507,19 +580,42 @@ export const fetchMetadata = async (req: Request, res: Response) => {
             });
         }
 
-        const response = await fetch(targetUrl, {
+        // youtube pages are ~1.5 MB and slow (often past the 8s timeout), so ask the small oEmbed api instead
+        const isYouTube=/(^|\.)youtube\.com$/.test(parsedUrl.hostname) || parsedUrl.hostname==="youtu.be";
+        if(isYouTube){
+            const video=await fetchYouTubeOembed(targetUrl);
+            if(video){
+                return res.status(200).json({
+                    title:video.title,
+                    description:video.author ? `by ${video.author}` : "",
+                    image:video.thumbnail,
+                    favicon,
+                    domain:parsedUrl.hostname,
+                    isPdf:false,
+                    type:"youtube"
+                })
+            };
+        };
+
+        const response=await safeFetch(targetUrl,{
             headers: {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/pdf;q=0.8,*/*;q=0.8",
                 "Accept-Language": "en-US,en;q=0.5"
             },
-            redirect: "follow",
-            signal: AbortSignal.timeout(8000)
-        });
+            signal:AbortSignal.timeout(8000)
+        },true);
+
+        // private/local address, or a redirect to one
+        if(!response){
+            return res.status(400).json({
+                message:"This link can't be previewed"
+            })
+        };
 
         const contentTypeHeader = response.headers.get("content-type") || "";
         if (contentTypeHeader.includes("application/pdf")) {
-            const cleanName = lastSegment ? decodeURIComponent(lastSegment) : `PDF Document (${parsedUrl.hostname})`;
+            const cleanName = lastSegment ? safeDecode(lastSegment) : `PDF Document (${parsedUrl.hostname})`;
             return res.status(200).json({
                 title: cleanName,
                 description: "PDF Document",
@@ -547,14 +643,30 @@ export const fetchMetadata = async (req: Request, res: Response) => {
             || getMetaContent("twitter:title") 
             || (titleMatch && titleMatch[1] ? titleMatch[1].replace(/\s+/g, ' ').trim() : null);
         
-        const title = rawTitle 
-            ? rawTitle.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'") 
-            : (lastSegment || parsedUrl.hostname);
-        
-        const description = getMetaContent("og:description") || getMetaContent("twitter:description") || getMetaContent("description") || "";
+        const isChallengePage =
+            !response.ok ||
+            Boolean(response.headers.get("cf-mitigated")) ||
+            html.includes("cdn-cgi/challenge-platform") ||
+            /^(just a moment|attention required|access denied|verify you are human)/i.test(rawTitle ?? "");
+
+        const cleanSlug = lastSegment
+            ? safeDecode(lastSegment).replace(/[-_]+/g, " ").trim()
+            : "";
+        const cleanHost = parsedUrl.hostname.replace(/^www\./, "");
+        const fallbackTitle = cleanSlug ? `${cleanSlug} (${cleanHost})` : cleanHost;
+
+        const title = !isChallengePage && rawTitle
+            ? rawTitle.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'")
+            : fallbackTitle;
+
+        const description = isChallengePage
+            ? ""
+            : (getMetaContent("og:description") || getMetaContent("twitter:description") || getMetaContent("description") || "");
 
         // Image: resolve relative URLs to absolute
-        let image = getMetaContent("og:image") || getMetaContent("twitter:image") || getMetaContent("twitter:image:src") || "";
+        let image = isChallengePage
+            ? ""
+            : (getMetaContent("og:image") || getMetaContent("twitter:image") || getMetaContent("twitter:image:src") || "");
         if (image && !image.startsWith("http")) {
             if (image.startsWith("//")) {
                 image = `https:${image}`;
@@ -586,7 +698,7 @@ export const fetchMetadata = async (req: Request, res: Response) => {
             } catch { return ""; }
         })();
         return res.status(200).json({
-            title: fallbackPath ? decodeURIComponent(fallbackPath) : (fallbackDomain || "Saved PDF / Link"),
+            title: fallbackPath ? safeDecode(fallbackPath) : (fallbackDomain || "Saved PDF / Link"),
             description: "PDF Document",
             image: "",
             favicon: fallbackDomain ? `https://www.google.com/s2/favicons?domain=${fallbackDomain}&sz=64` : "",
@@ -754,7 +866,7 @@ export const importDriveFolder = async (req: Request, res: Response) => {
             });
         }
 
-        const { url, collectionTitle, apiKey, maxDepth } = parsed.data;
+        const { url, collectionId, collectionTitle, apiKey, maxDepth } = parsed.data;
 
         const folderId = extractDriveFolderId(url);
         if (!folderId) {
@@ -765,22 +877,34 @@ export const importDriveFolder = async (req: Request, res: Response) => {
 
         // Fetch folder contents (supports both zero-API-key public scraping and official Drive API v3)
         const driveResult = await fetchDriveFolderFiles(folderId, apiKey, maxDepth);
-        const resolvedTitle = collectionTitle || driveResult.folderName || "Google Drive Folder";
 
-        // 1. Create or find root Collection for this folder
-        let collection = await collectionModel.findOne({
-            userId,
-            title: resolvedTitle,
-            parentId: null
-        });
+        let collection = null;
+        let resolvedTitle = collectionTitle || driveResult.folderName || "Google Drive Folder";
 
-        if (!collection) {
-            collection = await collectionModel.create({
+        if (collectionId) {
+            collection = await collectionModel.findOne({ _id: collectionId, userId });
+            if (!collection) {
+                return res.status(404).json({
+                    message: "Target collection not found"
+                });
+            }
+            resolvedTitle = collection.title;
+        } else {
+            // 1. Create or find root Collection for this folder
+            collection = await collectionModel.findOne({
                 userId,
                 title: resolvedTitle,
-                icon: "📁",
                 parentId: null
             });
+
+            if (!collection) {
+                collection = await collectionModel.create({
+                    userId,
+                    title: resolvedTitle,
+                    icon: "📁",
+                    parentId: null
+                });
+            }
         }
 
         const rootCollectionId = collection._id as mongoose.Types.ObjectId;
@@ -906,3 +1030,177 @@ export const importDriveFolder = async (req: Request, res: Response) => {
 
 
 
+
+const STOP_WORDS=new Set(["with","from","that","this","your","have","about","search","brave","google","youtube","video","tutorial","notes","for","and","the","in","of","to"]);
+
+function extractKeywords(text:string):string[]{
+    return text
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g," ")
+        .split(/\s+/)
+        .filter((w)=>w.length>=3 && !STOP_WORDS.has(w));
+};
+
+function computeTokenOverlapScore(queryText:string,targetText:string):number{
+    const queryWords=Array.from(new Set(extractKeywords(queryText)));
+    if(queryWords.length===0) return 0;
+
+    const targetLower=targetText.toLowerCase();
+    let hits=0;
+    for(const word of queryWords){
+        if(targetLower.includes(word)){
+            hits++;
+        };
+    };
+
+    if(hits===0) return 0;
+    // ratio of query terms matched + small bonus for matching multiple distinct terms
+    return Math.min(0.85,(hits/queryWords.length)*0.65+(hits>=2 ? 0.15 : 0));
+};
+
+// check if user already saved an exact or semantically similar bookmark
+export const checkSimilarContent=async(req:Request,res:Response)=>{
+    try {
+        const userId=req.userId;
+
+        if(!userId){
+            return res.status(401).json({
+                message:"Unauthorized"
+            })
+        };
+
+        const parsed=checkSimilarSchema.safeParse(req.body);
+
+        if(!parsed.success){
+            return res.status(400).json({
+                message:parsed.error.issues[0]?.message ?? "Invalid input"
+            })
+        };
+
+        const {url,title,description}=parsed.data;
+        const normalizedIncoming=url ? normalizeUrlForMatch(url) : "";
+        const queryText=buildEmbeddingText(title,description);
+
+        const [userItems,userCollections]=await Promise.all([
+            contentModel
+                .find({userId,type:{$ne:"shared_brain"}})
+                .select("link type title description collectionId embedding"),
+            collectionModel
+                .find({userId})
+                .select("_id title")
+        ]);
+
+        const colMap=new Map<string,string>();
+        for(const col of userCollections){
+            colMap.set(col._id.toString(),col.title);
+        };
+
+        let queryVector:number[]=[];
+        try {
+            queryVector=await generateEmbedding(queryText);
+        } catch (embErr) {
+            console.error("checkSimilarContent embedding failed",embErr);
+        };
+
+        const matches:{
+            _id:mongoose.Types.ObjectId;
+            title:string;
+            link:string;
+            type:string;
+            collectionId:mongoose.Types.ObjectId | null;
+            similarity:number;
+            matchReason:"exact_url" | "semantic";
+        }[]=[];
+
+        for(const item of userItems){
+            const isExactUrl=Boolean(normalizedIncoming && normalizeUrlForMatch(item.link)===normalizedIncoming);
+            const semanticScore=cosineSimilarity(queryVector,item.embedding ?? []);
+            const folderTitle=item.collectionId ? (colMap.get(item.collectionId.toString()) ?? "") : "";
+            const keywordScore=computeTokenOverlapScore(
+                queryText,
+                `${item.title} ${item.description ?? ""} ${folderTitle}`
+            );
+            const combinedScore=Math.max(semanticScore,keywordScore,semanticScore>0 ? semanticScore+keywordScore*0.25 : 0);
+
+            if(isExactUrl || combinedScore>=0.48){
+                matches.push({
+                    _id:item._id,
+                    title:item.title,
+                    link:item.link,
+                    type:item.type,
+                    collectionId:item.collectionId,
+                    similarity:isExactUrl ? 1 : Number(Math.min(0.99,combinedScore).toFixed(3)),
+                    matchReason:isExactUrl ? "exact_url" : "semantic"
+                });
+            };
+        };
+
+        matches.sort((a,b)=>b.similarity-a.similarity);
+        const topMatches=matches.slice(0,3);
+
+        return res.status(200).json({
+            message:topMatches.length>0 ? "Similar bookmarks found" : "No similar bookmarks found",
+            hasSimilar:topMatches.length>0,
+            matches:topMatches
+        });
+    } catch (error) {
+        console.error("checkSimilarContent failed",error);
+        return res.status(500).json({
+            message:"Internal server error"
+        });
+    }
+};
+
+// generate embeddings for existing bookmarks that don't have one yet (including folder name context)
+export const backfillEmbeddings=async(req:Request,res:Response)=>{
+    try {
+        const userId=req.userId;
+
+        if(!userId){
+            return res.status(401).json({
+                message:"Unauthorized"
+            })
+        };
+
+        const [pending,userCollections]=await Promise.all([
+            contentModel
+                .find({
+                    userId,
+                    type:{$ne:"shared_brain"},
+                    $or:[{embedding:{$exists:false}},{embedding:{$size:0}}]
+                })
+                .select("_id title description collectionId"),
+            collectionModel
+                .find({userId})
+                .select("_id title")
+        ]);
+
+        const colMap=new Map<string,string>();
+        for(const col of userCollections){
+            colMap.set(col._id.toString(),col.title);
+        };
+
+        let updatedCount=0;
+
+        for(const item of pending){
+            const folderTitle=item.collectionId ? (colMap.get(item.collectionId.toString()) ?? "") : "";
+            const enrichedTitle=folderTitle ? `${item.title} (${folderTitle})` : item.title;
+            const vec=await generateEmbedding(buildEmbeddingText(enrichedTitle,item.description));
+            if(vec.length>0){
+                await contentModel.updateOne({_id:item._id,userId},{$set:{embedding:vec}});
+                updatedCount++;
+            };
+        };
+
+        return res.status(200).json({
+            message:"Embeddings backfill complete",
+            processed:pending.length,
+            updated:updatedCount
+        });
+    } catch (error) {
+        console.error("backfillEmbeddings failed",error);
+        return res.status(500).json({
+            message:"Internal server error"
+        });
+    }
+};
